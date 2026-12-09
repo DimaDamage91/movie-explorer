@@ -1,17 +1,11 @@
 # Glossary
 
-> **Status:** not written yet. Replace this guidance with the terms of your own application.
-
-The words of your domain and what exactly they mean in **this** app. AI agents read this file before every task (it is loaded through `opencode.jsonc`). Free models are weak at telling similar words apart — a clear glossary stops them from mixing up your concepts in code, UI and tests.
-
-## How to write it
-
-- One row per term: the word, what it means here, what it must **not** be confused with, and its name in code.
-- Add every pair of words that sound alike but mean different things (for example *product* vs *order item*, *user role* vs *job title*).
-- Use these exact words everywhere: requirements, UI texts, code, tests. If you rename a term, change it here first.
+The words of the Movie Explorer domain and what they mean in this app. Use these exact words in requirements, UI texts, code, and tests.
 
 ## Terms
 
 | Term | Meaning in this app | Not to be confused with | In code |
 | --- | --- | --- | --- |
-| <!-- Example: Booking --> | <!-- A reserved time slot for one client --> | <!-- Visit: a booking that actually happened --> | <!-- `bookings` table, `Booking` type --> |
+| Movie | A movie record shown in the app (title, release year, poster, overview, rating). | Favorite: a Movie that the user has saved to their Favorites list. | `Movie`, `movies` |
+| Favorites | The user's personal saved-movie list (MVP: stored for the current browser/device). | Movie list: the browsable catalog/list of Movies. | `favorites` (future) |
+| Favorite | A reference to a saved Movie in Favorites (by movie id). | Movie: the movie data itself. | `Favorite` (future) |

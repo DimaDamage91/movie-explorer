@@ -1,31 +1,99 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import App from './App.tsx';
 
+const movies = [
+  {
+    id: 1,
+    title: 'The Matrix',
+    releaseYear: 1999,
+    posterUrl: 'https://example.com/matrix.jpg',
+    overview: 'A hacker discovers reality is a simulation.',
+    rating: 8.7,
+  },
+  {
+    id: 2,
+    title: 'Mystery Movie',
+    releaseYear: null,
+    posterUrl: null,
+    overview: 'No details yet.',
+    rating: null,
+  },
+];
+
+function mockMoviesFetch(response: Response | Promise<Response> | (() => Response | Promise<Response>)) {
+  const fetchMock = vi.fn().mockImplementation(() => {
+    if (typeof response === 'function') return Promise.resolve(response());
+    return Promise.resolve(response);
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  return fetchMock;
+}
+
 describe('App', () => {
-  it('shows the backend version when the API responds', async () => {
-    const fetchMock = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({ name: 'api', version: '1.2.3' }), {
+  it('shows a loading state while movies are being fetched', () => {
+    mockMoviesFetch(new Promise<Response>(() => {}));
+
+    render(<App />);
+
+    expect(screen.getByRole('status')).toHaveTextContent('Loading movies…');
+  });
+
+  it('renders the movie list when the API responds', async () => {
+    const fetchMock = mockMoviesFetch(
+      new Response(JSON.stringify({ movies }), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       }),
     );
+
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'The Matrix' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Mystery Movie' })).toBeInTheDocument();
+    expect(screen.getByText('1999')).toBeInTheDocument();
+    expect(screen.getByText('Unknown')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'The Matrix poster' })).toHaveAttribute(
+      'src',
+      'https://example.com/matrix.jpg',
+    );
+    expect(screen.getByText('No poster')).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith('/api/movies', expect.anything());
+  });
+
+  it('shows an empty state when there are no movies', async () => {
+    mockMoviesFetch(
+      new Response(JSON.stringify({ movies: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+
+    render(<App />);
+
+    expect(await screen.findByText('No movies available')).toBeInTheDocument();
+  });
+
+  it('shows an error and retries loading movies', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'Failed' }), { status: 500 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ movies }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
     vi.stubGlobal('fetch', fetchMock);
 
     render(<App />);
 
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/welcome/i);
-    expect(screen.getByRole('status')).toHaveTextContent('Connecting to the API…');
-    expect(await screen.findByText('Connected to api v1.2.3')).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledWith('/api/version', expect.anything());
-  });
+    expect(await screen.findByText('Could not load movies')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Request failed with status 500');
 
-  it('shows an error message when the API cannot be reached', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
 
-    render(<App />);
-
-    expect(await screen.findByText('Cannot reach the API')).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent('Failed to fetch');
+    expect(await screen.findByRole('heading', { name: 'The Matrix' })).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });

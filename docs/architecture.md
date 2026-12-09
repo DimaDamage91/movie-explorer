@@ -16,14 +16,18 @@ The starter contains infrastructure only, with no product features.
 
 ### Frontend (`apps/web`)
 
-- `src/main.tsx` renders `src/App.tsx`, the starter page.
+- `src/main.tsx` renders `src/App.tsx`.
+- `src/App.tsx` renders the Movie Explorer movie list (Story 1).
 - `src/api.ts` contains the functions that call the backend.
 - Styling uses Tailwind utility classes (`src/index.css` imports Tailwind).
 
 ### Backend (`apps/api`)
 
-- The whole API is in `src/server.ts`. It exports the Express `app` (so tests can use it without a network port) and starts listening only when the file is run directly.
-- One endpoint exists: `GET /api/version` → `{ "name": "api", "version": "0.1.0" }`.
+- `src/server.ts` defines Express routes and exports the `app` (so tests can use it without a network port). It starts listening only when the file is run directly.
+- Movie data is isolated behind `src/movies/`:
+  - `types.ts` defines the API-facing movie shape.
+  - `movieRepository.ts` defines the repository interface and a local catalog implementation.
+  - `movieService.ts` provides movie use-case methods used by routes.
 - In development Node.js runs the TypeScript file directly (`node --watch`); `npm run build` compiles it to `dist/`.
 - In production (`npm start` runs `dist/server.js`) Express also serves the built frontend from `apps/web/dist` (`serveFrontend`). Every non-`/api` GET request gets `index.html`. The port comes from `PORT`, then `API_PORT`, then 3001.
 
@@ -71,7 +75,13 @@ Also keep the "API endpoints" section up to date.
 | Method | Path | Description | Response |
 | --- | --- | --- | --- |
 | GET | `/api/version` | API name and version | `200 { name, version }` |
+| GET | `/api/movies` | List movies for the browse view | `200 { movies: Movie[] }`, `500 { error }` |
 
 ## Decision log
 
-<!-- Add your decisions here, newest first. -->
+### 2026-12-09 — Local movie catalog behind repository/service
+
+- **Context:** Story 1 requires a browseable movie list. The data source is not chosen yet, but the app must keep the frontend consuming the backend API and allow a future TMDB integration without frontend changes.
+- **Decision:** Added `GET /api/movies` backed by a `MovieRepository`/`MovieService` layer in `apps/api/src/movies/`. The current implementation is `LocalMovieRepository` with realistic sample movie data. The API returns an API-facing `Movie` shape (`id`, `title`, `releaseYear`, `posterUrl`, `overview`, `rating`).
+- **Alternatives:** Hard-code movies in the frontend (would break the API boundary and require rework), or integrate TMDB now (requires secrets and external dependency before it is needed).
+- **Consequences:** The frontend depends on a stable backend contract, not on the data source. A TMDB repository/provider can be added later by mapping TMDB fields to the same `Movie` shape. The catalog is static for now (no search/details endpoints yet).

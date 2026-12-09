@@ -1,0 +1,16 @@
+import { expect, test } from '@playwright/test';
+
+test('user can browse the movie list', async ({ page }) => {
+  await page.goto('/');
+
+  await expect(page.getByRole('heading', { level: 1, name: 'Discover movies' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Movies' })).toBeVisible();
+
+  const movieCards = page.locator('main li');
+  await expect(movieCards).toHaveCount(6);
+
+  await expect(page.getByRole('heading', { level: 3, name: 'The Shawshank Redemption' })).toBeVisible();
+  await expect(page.getByText('1994').first()).toBeVisible();
+  await expect(page.getByRole('img', { name: 'The Shawshank Redemption poster' })).toBeVisible();
+  await expect(page.getByText('No poster')).toBeVisible();
+});

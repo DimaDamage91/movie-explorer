@@ -2,6 +2,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express, { type Express } from 'express';
+import { movieService } from './movies/movieService.ts';
+import type { MovieListResponse } from './movies/types.ts';
 
 interface PackageInfo {
   name: string;
@@ -22,6 +24,16 @@ app.use(express.json());
 
 app.get('/api/version', (_request, response) => {
   response.json({ name: packageInfo.name, version: packageInfo.version });
+});
+
+app.get('/api/movies', async (_request, response) => {
+  try {
+    const movies = await movieService.listMovies();
+    const body: MovieListResponse = { movies };
+    response.json(body);
+  } catch {
+    response.status(500).json({ error: 'Failed to load movies' });
+  }
 });
 
 // Production: serve the built frontend (apps/web/dist) from Express, so the whole
