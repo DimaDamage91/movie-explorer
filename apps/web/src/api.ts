@@ -29,8 +29,11 @@ export async function fetchVersion(signal?: AbortSignal): Promise<VersionInfo> {
   return (await response.json()) as VersionInfo;
 }
 
-export async function fetchMovies(signal?: AbortSignal): Promise<Movie[]> {
-  const response = await fetch('/api/movies', { signal });
+// Without a search term the default movie list is requested. With one, the browser
+// asks the backend for movies whose title matches it.
+export async function fetchMovies(search?: string, signal?: AbortSignal): Promise<Movie[]> {
+  const url = search ? `/api/movies?search=${encodeURIComponent(search)}` : '/api/movies';
+  const response = await fetch(url, { signal });
 
   if (!response.ok) {
     throw new Error(`Request failed with status ${response.status}`);

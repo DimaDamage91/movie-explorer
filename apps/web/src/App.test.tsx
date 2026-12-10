@@ -30,6 +30,13 @@ function mockMoviesFetch(response: Response | Promise<Response> | (() => Respons
   return fetchMock;
 }
 
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
 describe('App', () => {
   it('shows a loading state while movies are being fetched', () => {
     mockMoviesFetch(new Promise<Response>(() => {}));
@@ -95,5 +102,87 @@ describe('App', () => {
 
     expect(await screen.findByRole('heading', { name: 'The Matrix' })).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('App live search by title', () => {
+  it('updates the movie list as the user types, without a Search button', async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/movies?search=matrix') {
+        return Promise.resolve(jsonResponse({ movies: [movies[0]] }));
+      }
+      return Promise.resolve(jsonResponse({ movies }));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<App />);
+
+    await screen.findByRole('heading', { name: 'Mystery Movie' });
+
+    fireEvent.change(screen.getByLabelText('Search by title'), {
+      target: { value: 'matrix' },
+    });
+
+    expect(await screen.findByText('1 movie')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'The Matrix' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Mystery Movie' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Search' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Clear search' })).not.toBeInTheDocument();
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/movies?search=matrix', expect.anything());
+  });
+
+  it('shows a no-results message and returns to the full list when the input is emptied', async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/movies?search=zzz') {
+        return Promise.resolve(jsonResponse({ movies: [] }));
+      }
+      return Promise.resolve(jsonResponse({ movies }));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<App />);
+
+    await screen.findByRole('heading', { name: 'Mystery Movie' });
+
+    const searchInput = screen.getByLabelText('Search by title');
+
+    fireEvent.change(searchInput, { target: { value: 'zzz' } });
+
+    expect(await screen.findByText('No results for “zzz”')).toBeInTheDocument();
+
+    fireEvent.change(searchInput, { target: { value: '' } });
+
+    expect(await screen.findByRole('heading', { name: 'Mystery Movie' })).toBeInTheDocument();
+    expect(searchInput).toHaveValue('');
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/movies', expect.anything());
+  });
+
+  it('shows an error and retries the same search', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ movies }))
+      .mockResolvedValueOnce(jsonResponse({ error: 'Failed' }, 500))
+      .mockResolvedValueOnce(jsonResponse({ movies: [movies[0]] }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<App />);
+
+    await screen.findByRole('heading', { name: 'Mystery Movie' });
+
+    fireEvent.change(screen.getByLabelText('Search by title'), {
+      target: { value: 'matrix' },
+    });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Request failed with status 500',
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+
+    expect(await screen.findByRole('heading', { name: 'The Matrix' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Mystery Movie' })).not.toBeInTheDocument();
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/movies?search=matrix', expect.anything());
   });
 });

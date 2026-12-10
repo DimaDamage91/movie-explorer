@@ -26,9 +26,18 @@ app.get('/api/version', (_request, response) => {
   response.json({ name: packageInfo.name, version: packageInfo.version });
 });
 
-app.get('/api/movies', async (_request, response) => {
+app.get('/api/movies', async (request, response) => {
+  // `?search=` is optional. Only a single text value is accepted, so a repeated
+  // parameter (`?search=a&search=b`) is rejected instead of silently picking one.
+  const search = request.query.search;
+
+  if (search !== undefined && typeof search !== 'string') {
+    response.status(400).json({ error: 'Search must be a single text value' });
+    return;
+  }
+
   try {
-    const movies = await movieService.listMovies();
+    const movies = await movieService.listMovies(search);
     const body: MovieListResponse = { movies };
     response.json(body);
   } catch {

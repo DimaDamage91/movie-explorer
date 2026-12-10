@@ -6,6 +6,7 @@ The words of the Movie Explorer domain and what they mean in this app. Use these
 
 | Term | Meaning in this app | Not to be confused with | In code |
 | --- | --- | --- | --- |
-| Movie | A movie record shown in the app (title, release year, poster, overview, rating). | Favorite: a Movie that the user has saved to their Favorites list. | `Movie`, `movies` |
-| Favorites | The user's personal saved-movie list (MVP: stored for the current browser/device). | Movie list: the browsable catalog/list of Movies. | `favorites` (future) |
-| Favorite | A reference to a saved Movie in Favorites (by movie id). | Movie: the movie data itself. | `Favorite` (future) |
+| Movie | A movie record shown in the app (title, release year, poster, overview, rating). | Watched movie: a Movie the user has marked as watched. | `Movie`, `movies` |
+| Watchlist | The user's personal list of movies they plan to watch (MVP: stored for the current browser/device). | Watched list: the movies the user has already seen. Movie list: the browsable catalog/list of Movies. | `watchlist` (future) |
+| Watched list | The user's history of movies already seen; each entry keeps the date the movie was marked as watched. | Watchlist: movies the user still plans to watch. | `watched` (future) |
+| Watched movie | A reference to a Movie in the Watched list, together with the date it was marked as watched. | Movie: the movie data itself. | `WatchedMovie` (future) |

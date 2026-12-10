@@ -9,8 +9,15 @@ export class MovieService {
     this.movieRepository = movieRepository;
   }
 
-  async listMovies(): Promise<Movie[]> {
-    return this.movieRepository.listMovies();
+  // Without a search term the full movie list is returned. A search term matches
+  // movies whose title contains it, ignoring case and surrounding whitespace.
+  async listMovies(search?: string): Promise<Movie[]> {
+    const movies = await this.movieRepository.listMovies();
+    const query = search?.trim().toLowerCase();
+
+    if (!query) return movies;
+
+    return movies.filter((movie) => movie.title.toLowerCase().includes(query));
   }
 }
 

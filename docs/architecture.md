@@ -17,7 +17,7 @@ The starter contains infrastructure only, with no product features.
 ### Frontend (`apps/web`)
 
 - `src/main.tsx` renders `src/App.tsx`.
-- `src/App.tsx` renders the Movie Explorer movie list (Story 1).
+- `src/App.tsx` renders the Movie Explorer movie list and the live, debounced search-by-title input (Stories 1–2).
 - `src/api.ts` contains the functions that call the backend.
 - Styling uses Tailwind utility classes (`src/index.css` imports Tailwind).
 
@@ -75,9 +75,23 @@ Also keep the "API endpoints" section up to date.
 | Method | Path | Description | Response |
 | --- | --- | --- | --- |
 | GET | `/api/version` | API name and version | `200 { name, version }` |
-| GET | `/api/movies` | List movies for the browse view | `200 { movies: Movie[] }`, `500 { error }` |
+| GET | `/api/movies` | List movies for the browse view. Optional `?search=` returns only movies whose title matches it. | `200 { movies: Movie[] }`, `400 { error }` (invalid `search`), `500 { error }` |
 
 ## Decision log
+
+### 2026-12-10 — Live (debounced) search in the movie list
+
+- **Context:** Search-by-title first required submitting a form with Search and Clear buttons. The movie list should now update automatically while the user types, with no buttons.
+- **Decision:** `apps/web/src/App.tsx` debounces the search input by 300 ms and passes the trimmed value to the existing `fetchMovies` call (`/api/movies?search=`). An empty input loads the full movie list. Loading, error with retry of the current term, and the no-results message are unchanged, and so is the backend contract.
+- **Alternatives:** Sending a request on every keystroke (more requests, more flicker), filtering in the browser (would break the backend boundary and the real error state), or keeping the submit button (does not meet the request).
+- **Consequences:** Search feels immediate while one pause in typing costs one request. Results appear about 300 ms after typing stops, so frontend tests wait for the debounce and run slightly slower.
+
+### 2026-12-10 — Server-side title search on `GET /api/movies`
+
+- **Context:** Story 2 requires searching movies by title, with a visible error state when the search request fails and a reset back to the default list. The search therefore has to go through the backend, like the browse list.
+- **Decision:** `GET /api/movies` accepts an optional `search` query parameter. `MovieService.listMovies(search?)` filters the repository result by case-insensitive substring match on `title`, after trimming; a missing or blank `search` returns the full catalog. A non-text `search` (for example a repeated `?search=a&search=b`) is rejected with `400 { error }`. The endpoint keeps its `{ movies }` response shape and the results are not paginated.
+- **Alternatives:** Filtering in the browser (no request could fail, so the error/retry criterion would not be real, and a remote data source would need different code), or a separate `/api/movies/search` route (same response shape as the list endpoint, so it would only duplicate it).
+- **Consequences:** The frontend has one fetch path with an optional search term, and the UI shows real loading, error, no-results and reset states. Search matches only `title`. When a data source with native search (for example TMDB) is added, filtering can move from the service into that repository implementation without changing the HTTP contract.
 
 ### 2026-12-09 — Local movie catalog behind repository/service
 

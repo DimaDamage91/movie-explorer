@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import { fetchMovies, type Movie } from './api.ts';
 
+// Wait for a short pause in typing so that a request is not sent for every keystroke.
+const SEARCH_DEBOUNCE_MS = 300;
+
 type MoviesStatus =
   | { state: 'loading' }
   | { state: 'ready'; movies: Movie[] }
@@ -10,14 +13,34 @@ function formatReleaseYear(releaseYear: number | null): string {
   return releaseYear === null ? 'Unknown' : String(releaseYear);
 }
 
+function formatMovieCount(count: number): string {
+  return count === 1 ? '1 movie' : `${count} movies`;
+}
+
 export default function App() {
   const [moviesStatus, setMoviesStatus] = useState<MoviesStatus>({ state: 'loading' });
+  const [searchInput, setSearchInput] = useState('');
+  const [activeSearch, setActiveSearch] = useState('');
   const [reloadToken, setReloadToken] = useState(0);
+
+  // Live search: after a short pause in typing, the input becomes the active search.
+  // An empty input trims to an empty term, which loads the full movie list again.
+  useEffect(() => {
+    const timeout = setTimeout(() => {
+      const nextSearch = searchInput.trim();
+      if (nextSearch === activeSearch) return;
+
+      setMoviesStatus({ state: 'loading' });
+      setActiveSearch(nextSearch);
+    }, SEARCH_DEBOUNCE_MS);
+
+    return () => clearTimeout(timeout);
+  }, [searchInput, activeSearch]);
 
   useEffect(() => {
     const controller = new AbortController();
 
-    fetchMovies(controller.signal)
+    fetchMovies(activeSearch, controller.signal)
       .then((movies) => {
         if (controller.signal.aborted) return;
         setMoviesStatus({ state: 'ready', movies });
@@ -31,7 +54,7 @@ export default function App() {
       });
 
     return () => controller.abort();
-  }, [reloadToken]);
+  }, [reloadToken, activeSearch]);
 
   function handleRetry() {
     setMoviesStatus({ state: 'loading' });
@@ -55,13 +78,29 @@ export default function App() {
           </div>
         </div>
 
+        <div role="search" className="mt-8 sm:max-w-md">
+          <label htmlFor="movie-search" className="block text-sm font-medium text-slate-300">
+            Search by title
+          </label>
+          <input
+            id="movie-search"
+            type="search"
+            value={searchInput}
+            onChange={(event) => setSearchInput(event.target.value)}
+            placeholder="e.g. Inception"
+            className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-900 px-4 py-2.5 text-base text-white placeholder:text-slate-500 focus:border-amber-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
+          />
+        </div>
+
         <section aria-labelledby="movies-heading" className="mt-10">
           <div className="flex items-center justify-between gap-4">
             <h2 id="movies-heading" className="text-xl font-semibold text-white">
               Movies
             </h2>
             {moviesStatus.state === 'ready' && (
-              <p className="text-sm text-slate-400">{moviesStatus.movies.length} movies</p>
+              <p aria-live="polite" className="text-sm text-slate-400">
+                {formatMovieCount(moviesStatus.movies.length)}
+              </p>
             )}
           </div>
 
@@ -98,10 +137,23 @@ export default function App() {
 
           {moviesStatus.state === 'ready' && moviesStatus.movies.length === 0 && (
             <div className="mt-6 rounded-2xl border border-dashed border-slate-700 bg-slate-900/40 p-10 text-center">
-              <p className="text-lg font-medium text-slate-100">No movies available</p>
-              <p className="mt-2 text-sm text-slate-400">
-                There are no movies to show right now. Please check back later.
-              </p>
+              {activeSearch ? (
+                <>
+                  <p className="text-lg font-medium text-slate-100">
+                    No results for “{activeSearch}”
+                  </p>
+                  <p className="mt-2 text-sm text-slate-400">
+                    No movie title matches your search. Try a different title or clear the search.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <p className="text-lg font-medium text-slate-100">No movies available</p>
+                  <p className="mt-2 text-sm text-slate-400">
+                    There are no movies to show right now. Please check back later.
+                  </p>
+                </>
+              )}
             </div>
           )}
 

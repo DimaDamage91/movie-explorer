@@ -2,9 +2,9 @@
 
 ## 1. Product overview
 
-**Movie Explorer** is a web application for discovering movies and keeping a personal list of favorites.
+**Movie Explorer** is a web application for discovering movies, keeping a personal Watchlist, and remembering what you have already watched.
 
-The MVP lets a person browse movies, search by title, view key details for a movie, and save or remove movies from a Favorites list. The goal is a small but complete experience: a user can find a movie, learn about it, and return to it later.
+The MVP lets a person browse movies, search by title, view key details for a movie, add movies to a Watchlist, mark movies as watched, and look back at the Watched list. The goal is a small but complete experience: a user can find a movie, learn about it, and return to it later.
 
 ## 2. Users
 
@@ -17,8 +17,8 @@ No user accounts are part of the MVP. The same browser/device is treated as one 
 1. As a movie fan, I want to see a list of movies so that I can discover something to watch.
 2. As a movie fan, I want to search movies by title so that I can find a specific movie.
 3. As a movie fan, I want to open a movie's details so that I can decide whether it interests me.
-4. As a movie fan, I want to add or remove a movie from Favorites so that I can keep a personal shortlist.
-5. As a movie fan, I want to view my Favorites list so that I can quickly return to movies I saved.
+4. As a movie fan, I want to add or remove a movie from my Watchlist so that I can keep track of movies I want to watch.
+5. As a movie fan, I want to mark a movie as watched and keep track of when I watched it so that I can maintain a history of movies I have already seen.
 
 ## 4. Scope
 
@@ -27,18 +27,20 @@ No user accounts are part of the MVP. The same browser/device is treated as one 
 - A movie list view showing multiple movies.
 - Search by movie title.
 - A movie details view for a selected movie.
-- Add to Favorites and remove from Favorites actions.
-- A Favorites view/list.
+- Add to Watchlist and remove from Watchlist actions.
+- A way to mark a movie as watched from the Watchlist.
+- A Watchlist view/list and a Watched view/list.
 - Visible loading, empty, and error states for the main views and actions.
 - Basic responsive layout (usable on desktop and mobile widths).
 
 ### Out of scope
 
 - User accounts, sign-in, or profiles.
-- Sharing favorites between devices or users.
+- Sharing the Watchlist or the Watched list between devices or users.
 - Movie reviews, ratings submitted by users, or comments.
 - Streaming, playback, or links to watch providers.
-- Recommendations, "similar movies", or personalized feeds beyond Favorites.
+- Recommendations, "similar movies", or personalized feeds beyond the Watchlist and the Watched list.
+- Recording when or how many times a movie was rewatched after it was marked as watched.
 - Advanced filters (genre, year, rating, etc.) and sorting controls.
 - Editing movie data.
 - Pagination/infinite scroll beyond what is needed to show the initial movie list (the initial list may show a fixed first page of results).
@@ -67,19 +69,32 @@ No user accounts are part of the MVP. The same browser/device is treated as one 
 - Given the movie details are loading, when the user is waiting, then a loading state is visible.
 - Given the movie details cannot be loaded, when the request fails, then the user sees an error message and can retry or go back to the list.
 
-### Story 4 — Add/remove Favorites
+### Story 4 — Watchlist
 
-- Given the user is viewing a movie that is not in Favorites, when the user chooses "Add to Favorites", then the movie is saved to Favorites and the UI shows it as favorited.
-- Given the user is viewing a movie that is already in Favorites, when the user chooses "Remove from Favorites", then the movie is removed from Favorites and the UI shows it as not favorited.
-- Given a movie is in Favorites, when the user sees that movie in the movie list or details view, then its favorited state is visible.
-- Given the user adds or removes a favorite, when the app is reloaded in the same browser, then the Favorites list reflects the change (favorites persist across reloads).
+As a user, I want to add movies to my Watchlist and remove them when I no longer plan to watch them, so that I can keep track of movies I want to watch.
 
-### Story 5 — Favorites list
+**Acceptance criteria:**
 
-- Given the user opens the Favorites view, when they have saved favorites, then they see their saved movies.
-- Given the user opens the Favorites view, when they have no saved favorites, then they see an empty-state message explaining that no favorites have been saved yet.
-- Given the user selects a movie from Favorites, when the details view opens, then the user sees that movie's details.
-- Given the user removes a movie from Favorites, when they return to the Favorites view, then that movie is no longer shown.
+- A user can add a movie to the Watchlist.
+- A user can remove a movie from the Watchlist.
+- The interface clearly indicates whether a movie is already in the Watchlist.
+- Movies in the Watchlist remain there after the page is reloaded.
+- A movie cannot be in both the Watchlist and the Watched list at the same time.
+
+### Story 5 — Watched Movies
+
+As a user, I want to mark movies from my Watchlist as watched and keep track of when I watched them, so that I can maintain a history of movies I have already seen.
+
+**Acceptance criteria:**
+
+- A user can mark a movie in the Watchlist as watched.
+- When a movie is marked as watched, it is automatically removed from the Watchlist and added to the Watched list.
+- The date when the movie was marked as watched is saved automatically.
+- The Watched list displays each movie's poster, title, release year, and date watched.
+- A user can remove a movie from the Watched list.
+- The Watched list displays an appropriate empty state when there are no movies.
+- Changes to the Watched list remain saved after the page is reloaded.
+- A movie cannot be in both the Watchlist and the Watched list at the same time.
 
 ## 6. Data
 
@@ -94,17 +109,24 @@ Information shown for a movie (source of movie data is an architecture decision)
 - **overview** (optional) — short description; UI shows "No overview available." when missing.
 - **rating** (optional) — average rating score; UI shows "Not rated" when missing.
 
-### Favorite
+### Watchlist entry
 
-- **movie id** (required) — id of the favorited movie.
-- **saved at** (optional) — time the movie was added to Favorites (useful for ordering; not required to display).
+- **movie id** (required) — id of the movie in the Watchlist.
+- **added at** (optional) — time the movie was added to the Watchlist (useful for ordering; not required to display).
 
-Favorites store references to movies. The Favorites view must be able to display the saved movies' title, year, and poster using stored movie data or by fetching movie details.
+### Watched entry
+
+- **movie id** (required) — id of the movie in the Watched list.
+- **watched at** (required) — the date the movie was marked as watched; saved automatically and shown in the Watched list.
+
+The Watchlist and the Watched list store references to movies. Each view must be able to display the movies' title, year, and poster (and, for the Watched list, the date watched) using stored movie data or by fetching movie details.
+
+A movie is in at most one of the two lists: marking a Watchlist movie as watched removes it from the Watchlist and adds it to the Watched list.
 
 ## 7. Open questions
 
 - Which movie data source will be used for the catalog/search/details (for example, a public movie API)? This affects available fields, rating scale, and image URLs. (Architecture decision to record in `docs/architecture.md`.)
 - Should the default movie list show "popular" movies, "now playing" movies, or another curated default? (Default can be "popular" unless changed.)
-- Should Favorites store only movie IDs (and re-fetch details) or also store enough movie info to render the list offline after first load?
+- Should the Watchlist and the Watched list store only movie IDs (and re-fetch details) or also store enough movie info to render the lists offline after first load?
 - Is there a preferred rating display format (e.g. `7.8/10`) once the data source is chosen?
-- Should search trigger on submit only, or also while typing (debounced)? Submit-only is acceptable for MVP.
+- Is there a preferred display format for the watched date (e.g. `10 Dec 2026` vs. a locale-dependent format)? Should the Watched list be ordered by date watched?

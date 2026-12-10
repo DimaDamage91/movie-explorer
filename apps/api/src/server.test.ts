@@ -62,3 +62,48 @@ describe('GET /api/movies', () => {
     spy.mockRestore();
   });
 });
+
+describe('GET /api/movies?search=', () => {
+  it('returns only the movies whose title matches, ignoring case', async () => {
+    const response = await request(app).get('/api/movies').query({ search: 'GODFATHER' });
+
+    expect(response.status).toBe(200);
+    expect(response.body.movies).toHaveLength(1);
+    expect(response.body.movies[0]).toEqual(
+      expect.objectContaining({ title: 'The Godfather' }),
+    );
+  });
+
+  it('returns an empty movie list when nothing matches', async () => {
+    const response = await request(app).get('/api/movies').query({ search: 'no such movie' });
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ movies: [] });
+  });
+
+  it('returns the full list for a blank search', async () => {
+    const all = await request(app).get('/api/movies');
+    const blank = await request(app).get('/api/movies').query({ search: '   ' });
+
+    expect(blank.status).toBe(200);
+    expect(blank.body).toEqual(all.body);
+  });
+
+  it('rejects a repeated search parameter with a 400 error', async () => {
+    const response = await request(app).get('/api/movies?search=godfather&search=matrix');
+
+    expect(response.status).toBe(400);
+    expect(response.body).toEqual({ error: expect.any(String) });
+  });
+
+  it('responds with a 500 error when a search cannot be loaded', async () => {
+    const spy = vi.spyOn(movieService, 'listMovies').mockRejectedValueOnce(new Error('boom'));
+
+    const response = await request(app).get('/api/movies').query({ search: 'matrix' });
+
+    expect(response.status).toBe(500);
+    expect(response.body).toEqual({ error: 'Failed to load movies' });
+
+    spy.mockRestore();
+  });
+});
