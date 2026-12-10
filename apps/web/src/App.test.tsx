@@ -346,3 +346,81 @@ describe('App Watchlist', () => {
     expect(screen.getByRole('button', { name: 'Add to Watchlist' })).toBeInTheDocument();
   });
 });
+
+describe('App Watched', () => {
+  it('marks a Watchlist movie as watched, moves it to Watched, and saves date', async () => {
+    mockMoviesFetch(jsonResponse({ movies }));
+
+    render(<App />);
+
+    await screen.findByRole('heading', { name: 'The Matrix' });
+    fireEvent.click(screen.getByRole('button', { name: 'Add The Matrix to Watchlist' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Watchlist (1)' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mark The Matrix as watched' }));
+
+    expect(await screen.findByText('Your Watchlist is empty')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Watched (1)' }));
+    expect(screen.getByRole('heading', { name: 'Watched' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'The Matrix' })).toBeInTheDocument();
+    expect(screen.getByText(/Watched on /)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add The Matrix to Watchlist' })).not.toBeInTheDocument();
+
+    const stored = window.localStorage.getItem('movie-explorer.watched');
+    expect(stored).toContain('"movieId":1');
+    expect(stored).toContain('"watchedAt"');
+    expect(window.localStorage.getItem('movie-explorer.watchlist')).not.toContain('"movieId":1');
+  });
+
+  it('removes a movie from Watched and shows empty state', async () => {
+    window.localStorage.setItem(
+      'movie-explorer.watched',
+      JSON.stringify([
+        {
+          movieId: 1,
+          watchedAt: '2026-12-10T12:00:00.000Z',
+          movie: movies[0],
+        },
+      ]),
+    );
+    mockMoviesFetch(jsonResponse({ movies }));
+
+    render(<App />);
+    await screen.findByRole('heading', { name: 'The Matrix' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Watched (1)' }));
+    expect(screen.getByRole('heading', { name: 'The Matrix' })).toBeInTheDocument();
+    expect(screen.getByText('Watched on Dec 10, 2026')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove The Matrix from Watched' }));
+
+    expect(await screen.findByText('No watched movies yet')).toBeInTheDocument();
+  });
+
+  it('persists Watched list after reload and prevents duplicates across lists', async () => {
+    window.localStorage.setItem(
+      'movie-explorer.watchlist',
+      JSON.stringify([{ movieId: 1, addedAt: '2026-12-09T12:00:00.000Z', movie: movies[0] }]),
+    );
+    mockMoviesFetch(jsonResponse({ movies }));
+
+    const first = render(<App />);
+    await screen.findByRole('heading', { name: 'The Matrix' });
+    fireEvent.click(screen.getByRole('button', { name: 'Watchlist (1)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mark The Matrix as watched' }));
+    first.unmount();
+
+    mockMoviesFetch(jsonResponse({ movies }));
+    render(<App />);
+    await screen.findByRole('heading', { name: 'The Matrix' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Watched (1)' }));
+    expect(screen.getByRole('heading', { name: 'The Matrix' })).toBeInTheDocument();
+    expect(screen.getByText(/Watched on /)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Movies' }));
+    expect(screen.getAllByText('Watched').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'Add The Matrix to Watchlist' })).not.toBeInTheDocument();
+  });
+});

@@ -17,7 +17,7 @@ The starter contains infrastructure only, with no product features.
 ### Frontend (`apps/web`)
 
 - `src/main.tsx` renders `src/App.tsx`.
-- `src/App.tsx` renders the Movie Explorer movie list, the live debounced search-by-title input (Stories 1–2), the movie details view (Story 3), and the Watchlist view/actions (Story 4).
+- `src/App.tsx` renders the Movie Explorer movie list, the live debounced search-by-title input (Stories 1–2), the movie details view (Story 3), and the Watchlist/Watched views and actions (Stories 4–5).
 - `src/api.ts` contains the functions that call the backend.
 - Styling uses Tailwind utility classes (`src/index.css` imports Tailwind).
 
@@ -46,7 +46,7 @@ Browser ──► Vite dev server (localhost:5173) ──/api/*──► Express
 
 These are yours to decide based on your requirements. Choose the simplest option that works, and record the choice below.
 
-- **Data storage** — in memory, a JSON file, browser `localStorage`, or a database. (Watchlist uses browser `localStorage`; movie catalog remains local server data.)
+- **Data storage** — in memory, a JSON file, browser `localStorage`, or a database. (Watchlist and Watched list use browser `localStorage`; movie catalog remains local server data.)
 - **API design** — resources, URLs, request/response shapes, error format.
 - **Backend structure** — when and how to split `server.ts` (routers, modules, validation).
 - **Frontend structure** — pages, component folders, routing (whether you need a router at all).
@@ -79,6 +79,13 @@ Also keep the "API endpoints" section up to date.
 | GET | `/api/movies/:id` | Load details for one movie by numeric id. | `200 { movie: Movie }`, `400 { error }` (invalid id), `404 { error }` (not found), `500 { error }` |
 
 ## Decision log
+
+### 2026-12-10 — Watched list stored in browser localStorage with Watchlist exclusion
+
+- **Context:** Story 5 requires marking a movie from the Watchlist as watched, saving the watched date automatically, showing a Watched list (poster/title/release year/date watched), allowing removal, persisting after reload, and ensuring a movie is not in both lists.
+- **Decision:** Store Watched entries in browser `localStorage` (`movie-explorer.watched`) as `{ movieId, watchedAt, movie }` records. "Mark as watched" is available for Watchlist items (Watchlist view and details when in Watchlist); it sets `watchedAt` to the current ISO timestamp, removes the movie from Watchlist, and adds/keeps it in Watched. The UI also prevents adding a watched movie back to the Watchlist.
+- **Alternatives:** Server-side persistence (not needed for single-device MVP), storing only IDs (would require extra lookup/render logic), or allowing duplicates across lists (explicitly forbidden by requirements).
+- **Consequences:** Watched history persists per browser/device and is rendered immediately from stored movie snapshots. Mutual exclusion is enforced in UI handlers/storage helpers; if backend persistence is added later, the same rule must be enforced server-side too.
 
 ### 2026-12-10 — Watchlist stored in browser localStorage
 

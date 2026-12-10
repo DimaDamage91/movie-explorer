@@ -8,6 +8,14 @@ import {
   saveWatchlist,
   type WatchlistEntry,
 } from './watchlist.ts';
+import {
+  addWatched,
+  isWatched,
+  loadWatched,
+  removeWatched,
+  saveWatched,
+  type WatchedEntry,
+} from './watched.ts';
 
 // Wait for a short pause in typing so that a request is not sent for every keystroke.
 const SEARCH_DEBOUNCE_MS = 300;
@@ -39,7 +47,17 @@ function formatOverview(overview: string): string {
   return trimmed === '' ? 'No overview available.' : trimmed;
 }
 
-type View = 'movies' | 'watchlist';
+type View = 'movies' | 'watchlist' | 'watched';
+
+function formatWatchedDate(watchedAt: string): string {
+  const date = new Date(watchedAt);
+  if (Number.isNaN(date.getTime())) return 'Unknown date';
+  return date.toLocaleDateString('en-US', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
+}
 
 export default function App() {
   const [view, setView] = useState<View>('movies');
@@ -55,10 +73,15 @@ export default function App() {
   const [detailsReloadToken, setDetailsReloadToken] = useState(0);
 
   const [watchlistEntries, setWatchlistEntries] = useState<WatchlistEntry[]>(() => loadWatchlist());
+  const [watchedEntries, setWatchedEntries] = useState<WatchedEntry[]>(() => loadWatched());
 
   useEffect(() => {
     saveWatchlist(watchlistEntries);
   }, [watchlistEntries]);
+
+  useEffect(() => {
+    saveWatched(watchedEntries);
+  }, [watchedEntries]);
 
   // Live search: after a short pause in typing, the input becomes the active search.
   // An empty input trims to an empty term, which loads the full movie list again.
@@ -113,11 +136,22 @@ export default function App() {
   }, [selectedMovieId, detailsReloadToken]);
 
   function handleAddToWatchlist(movie: Movie) {
+    if (isWatched(watchedEntries, movie.id)) return;
     setWatchlistEntries((current) => addToWatchlist(current, movie));
   }
 
   function handleRemoveFromWatchlist(movieId: number) {
     setWatchlistEntries((current) => removeFromWatchlist(current, movieId));
+  }
+
+  function handleMarkAsWatched(movie: Movie) {
+    const watchedAt = new Date().toISOString();
+    setWatchlistEntries((current) => removeFromWatchlist(current, movie.id));
+    setWatchedEntries((current) => addWatched(current, movie, watchedAt));
+  }
+
+  function handleRemoveFromWatched(movieId: number) {
+    setWatchedEntries((current) => removeWatched(current, movieId));
   }
 
   function handleRetry() {
@@ -186,6 +220,18 @@ export default function App() {
                 }`}
               >
                 Watchlist ({watchlistEntries.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setView('watched')}
+                aria-pressed={view === 'watched'}
+                className={`rounded-lg px-4 py-2 text-sm font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 ${
+                  view === 'watched'
+                    ? 'bg-amber-300 text-slate-950'
+                    : 'border border-slate-700 bg-slate-900 text-slate-100 hover:border-slate-500 hover:bg-slate-800'
+                }`}
+              >
+                Watched ({watchedEntries.length})
               </button>
             </div>
             {view === 'movies' ? (
@@ -273,6 +319,7 @@ export default function App() {
                 <ul className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
                   {moviesStatus.movies.map((movie) => {
                     const inWatchlist = isInWatchlist(watchlistEntries, movie.id);
+                    const watched = isWatched(watchedEntries, movie.id);
                     return (
                       <li
                         key={movie.id}
@@ -313,6 +360,11 @@ export default function App() {
                                   In Watchlist
                                 </span>
                               )}
+                              {watched && (
+                                <span className="inline-flex shrink-0 rounded-full border border-emerald-300/40 bg-emerald-300/10 px-2.5 py-1 text-xs font-semibold text-emerald-200">
+                                  Watched
+                                </span>
+                              )}
                             </div>
                             <p className="mt-1 text-sm text-slate-400">
                               {formatReleaseYear(movie.releaseYear)}
@@ -320,7 +372,9 @@ export default function App() {
                           </div>
                         </button>
                         <div className="border-t border-slate-800 px-4 py-3">
-                          {inWatchlist ? (
+                          {watched ? (
+                            <p className="text-sm text-slate-300">Watched</p>
+                          ) : inWatchlist ? (
                             <button
                               type="button"
                               onClick={() => handleRemoveFromWatchlist(movie.id)}
@@ -347,7 +401,7 @@ export default function App() {
               )}
                 </section>
               </>
-            ) : (
+            ) : view === 'watchlist' ? (
               <section aria-labelledby="watchlist-heading" className="mt-10">
                 <div className="flex items-center justify-between gap-4">
                   <h2 id="watchlist-heading" className="text-xl font-semibold text-white">
@@ -411,7 +465,15 @@ export default function App() {
                             </p>
                           </div>
                         </button>
-                        <div className="border-t border-slate-800 px-4 py-3">
+                        <div className="flex flex-wrap gap-3 border-t border-slate-800 px-4 py-3">
+                          <button
+                            type="button"
+                            onClick={() => handleMarkAsWatched(entry.movie)}
+                            aria-label={`Mark ${entry.movie.title} as watched`}
+                            className="inline-flex items-center rounded-lg bg-amber-300 px-3 py-2 text-sm font-semibold text-slate-950 transition hover:bg-amber-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
+                          >
+                            Mark as watched
+                          </button>
                           <button
                             type="button"
                             onClick={() => handleRemoveFromWatchlist(entry.movieId)}
@@ -419,6 +481,88 @@ export default function App() {
                             className="inline-flex items-center rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm font-semibold text-slate-100 transition hover:border-slate-500 hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
                           >
                             Remove from Watchlist
+                          </button>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            ) : (
+              <section aria-labelledby="watched-heading" className="mt-10">
+                <div className="flex items-center justify-between gap-4">
+                  <h2 id="watched-heading" className="text-xl font-semibold text-white">
+                    Watched
+                  </h2>
+                  <p aria-live="polite" className="text-sm text-slate-400">
+                    {formatMovieCount(watchedEntries.length)}
+                  </p>
+                </div>
+
+                {watchedEntries.length === 0 ? (
+                  <div className="mt-6 rounded-2xl border border-dashed border-slate-700 bg-slate-900/40 p-10 text-center">
+                    <p className="text-lg font-medium text-slate-100">No watched movies yet</p>
+                    <p className="mt-2 text-sm text-slate-400">
+                      Movies you mark as watched will appear here.
+                    </p>
+                  </div>
+                ) : (
+                  <ul className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+                    {watchedEntries.map((entry) => (
+                      <li
+                        key={entry.movieId}
+                        className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 shadow-lg shadow-black/20"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleOpenMovie(entry.movie.id)}
+                          className="group block w-full text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
+                          aria-label={`View details for ${entry.movie.title}`}
+                        >
+                          <div className="aspect-[2/3] bg-slate-800">
+                            {entry.movie.posterUrl ? (
+                              <img
+                                src={entry.movie.posterUrl}
+                                alt={`${entry.movie.title} poster`}
+                                className="h-full w-full object-cover transition duration-200 group-hover:scale-[1.01]"
+                                loading="lazy"
+                              />
+                            ) : (
+                              <div className="flex h-full w-full items-center justify-center bg-gradient-to-b from-slate-700 to-slate-900 px-6 text-center">
+                                <div>
+                                  <p className="text-sm font-semibold tracking-wide text-slate-300 uppercase">
+                                    No poster
+                                  </p>
+                                  <p className="mt-2 text-sm text-slate-400">{entry.movie.title}</p>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                          <div className="p-4">
+                            <div className="flex items-start justify-between gap-3">
+                              <h3 className="text-lg font-semibold text-white group-hover:text-amber-200">
+                                {entry.movie.title}
+                              </h3>
+                              <span className="inline-flex shrink-0 rounded-full border border-emerald-300/40 bg-emerald-300/10 px-2.5 py-1 text-xs font-semibold text-emerald-200">
+                                Watched
+                              </span>
+                            </div>
+                            <p className="mt-1 text-sm text-slate-400">
+                              {formatReleaseYear(entry.movie.releaseYear)}
+                            </p>
+                            <p className="mt-2 text-sm text-slate-300">
+                              Watched on {formatWatchedDate(entry.watchedAt)}
+                            </p>
+                          </div>
+                        </button>
+                        <div className="border-t border-slate-800 px-4 py-3">
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveFromWatched(entry.movieId)}
+                            aria-label={`Remove ${entry.movie.title} from Watched`}
+                            className="inline-flex items-center rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm font-semibold text-slate-100 transition hover:border-slate-500 hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
+                          >
+                            Remove from Watched
                           </button>
                         </div>
                       </li>
@@ -514,11 +658,22 @@ export default function App() {
                     </h2>
 
                     <div className="mt-4 flex flex-wrap items-center gap-3">
-                      {isInWatchlist(watchlistEntries, movieDetailsStatus.movie.id) ? (
+                      {isWatched(watchedEntries, movieDetailsStatus.movie.id) ? (
+                        <span className="inline-flex rounded-full border border-emerald-300/40 bg-emerald-300/10 px-3 py-1 text-sm font-semibold text-emerald-200">
+                          Watched
+                        </span>
+                      ) : isInWatchlist(watchlistEntries, movieDetailsStatus.movie.id) ? (
                         <>
                           <span className="inline-flex rounded-full border border-amber-300/40 bg-amber-300/10 px-3 py-1 text-sm font-semibold text-amber-200">
                             In Watchlist
                           </span>
+                          <button
+                            type="button"
+                            onClick={() => handleMarkAsWatched(movieDetailsStatus.movie)}
+                            className="inline-flex items-center rounded-lg bg-amber-300 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-amber-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
+                          >
+                            Mark as watched
+                          </button>
                           <button
                             type="button"
                             onClick={() => handleRemoveFromWatchlist(movieDetailsStatus.movie.id)}
