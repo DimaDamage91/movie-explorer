@@ -18,6 +18,9 @@ describe('MovieService', () => {
           },
         ];
       },
+      async getMovieById() {
+        return null;
+      },
     };
 
     const service = new MovieService(repository);
@@ -67,6 +70,10 @@ describe('MovieService search by title', () => {
     async listMovies() {
       return repositoryMovies.map((movie) => ({ ...movie }));
     },
+    async getMovieById(id: number) {
+      const movie = repositoryMovies.find((entry) => entry.id === id);
+      return movie ? { ...movie } : null;
+    },
   });
 
   it('returns every movie when no search term is given', async () => {
@@ -86,5 +93,42 @@ describe('MovieService search by title', () => {
 
   it('treats a blank search term as no search', async () => {
     await expect(service.listMovies('   ')).resolves.toEqual(repositoryMovies);
+  });
+});
+
+describe('MovieService getMovieById', () => {
+  const repositoryMovies: Movie[] = [
+    {
+      id: 10,
+      title: 'Interstellar',
+      releaseYear: 2014,
+      posterUrl: 'https://example.com/interstellar.jpg',
+      overview: 'A team travels through a wormhole.',
+      rating: 8.4,
+    },
+  ];
+
+  const service = new MovieService({
+    async listMovies() {
+      return repositoryMovies.map((movie) => ({ ...movie }));
+    },
+    async getMovieById(id: number) {
+      const movie = repositoryMovies.find((entry) => entry.id === id);
+      return movie ? { ...movie } : null;
+    },
+  });
+
+  it('returns the movie when it exists', async () => {
+    await expect(service.getMovieById(10)).resolves.toEqual(repositoryMovies[0]);
+  });
+
+  it('returns null when the movie does not exist', async () => {
+    await expect(service.getMovieById(999)).resolves.toBeNull();
+  });
+
+  it('returns null for invalid ids', async () => {
+    await expect(service.getMovieById(0)).resolves.toBeNull();
+    await expect(service.getMovieById(-1)).resolves.toBeNull();
+    await expect(service.getMovieById(1.5)).resolves.toBeNull();
   });
 });

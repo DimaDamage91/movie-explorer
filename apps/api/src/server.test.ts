@@ -107,3 +107,47 @@ describe('GET /api/movies?search=', () => {
     spy.mockRestore();
   });
 });
+
+describe('GET /api/movies/:id', () => {
+  it('responds with a movie when it exists', async () => {
+    const response = await request(app).get('/api/movies/155');
+
+    expect(response.status).toBe(200);
+    expect(response.headers['content-type']).toMatch(/application\/json/);
+    expect(response.body).toEqual({
+      movie: {
+        id: 155,
+        title: 'The Dark Knight',
+        releaseYear: 2008,
+        posterUrl: expect.any(String),
+        overview: expect.any(String),
+        rating: 8.5,
+      },
+    });
+  });
+
+  it('responds with 404 when the movie does not exist', async () => {
+    const response = await request(app).get('/api/movies/999999');
+
+    expect(response.status).toBe(404);
+    expect(response.body).toEqual({ error: 'Movie not found' });
+  });
+
+  it('responds with 400 for an invalid movie id', async () => {
+    const response = await request(app).get('/api/movies/not-a-number');
+
+    expect(response.status).toBe(400);
+    expect(response.body).toEqual({ error: 'Movie id must be a positive integer' });
+  });
+
+  it('responds with 500 when movie details cannot be loaded', async () => {
+    const spy = vi.spyOn(movieService, 'getMovieById').mockRejectedValueOnce(new Error('boom'));
+
+    const response = await request(app).get('/api/movies/155');
+
+    expect(response.status).toBe(500);
+    expect(response.body).toEqual({ error: 'Failed to load movie details' });
+
+    spy.mockRestore();
+  });
+});

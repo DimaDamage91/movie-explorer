@@ -7,7 +7,7 @@ test('user can browse the movie list', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 2, name: 'Movies' })).toBeVisible();
 
   const movieCards = page.locator('main li');
-  await expect(movieCards).toHaveCount(6);
+  await expect(movieCards).toHaveCount(20);
 
   await expect(page.getByRole('heading', { level: 3, name: 'The Shawshank Redemption' })).toBeVisible();
   await expect(page.getByText('1994').first()).toBeVisible();

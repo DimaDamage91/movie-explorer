@@ -45,6 +45,29 @@ app.get('/api/movies', async (request, response) => {
   }
 });
 
+app.get('/api/movies/:id', async (request, response) => {
+  const rawId = request.params.id;
+  const id = Number(rawId);
+
+  if (!/^[0-9]+$/.test(rawId) || !Number.isInteger(id) || id < 1) {
+    response.status(400).json({ error: 'Movie id must be a positive integer' });
+    return;
+  }
+
+  try {
+    const movie = await movieService.getMovieById(id);
+
+    if (!movie) {
+      response.status(404).json({ error: 'Movie not found' });
+      return;
+    }
+
+    response.json({ movie });
+  } catch {
+    response.status(500).json({ error: 'Failed to load movie details' });
+  }
+});
+
 // Production: serve the built frontend (apps/web/dist) from Express, so the whole
 // application runs as one service on one port. Unknown /api routes still return 404,
 // every other GET request gets index.html (the React app decides what to show).

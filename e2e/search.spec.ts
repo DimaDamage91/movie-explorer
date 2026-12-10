@@ -6,7 +6,7 @@ test('user can search movies by title while typing', async ({ page }) => {
   const movieCards = page.locator('main li');
   const searchInput = page.getByLabel('Search by title');
 
-  await expect(movieCards).toHaveCount(6);
+  await expect(movieCards).toHaveCount(20);
 
   await searchInput.fill('godfather');
 
@@ -15,7 +15,7 @@ test('user can search movies by title while typing', async ({ page }) => {
 
   await searchInput.fill('');
 
-  await expect(movieCards).toHaveCount(6);
+  await expect(movieCards).toHaveCount(20);
 
   await searchInput.fill('no such movie');
 

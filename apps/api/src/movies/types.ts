@@ -10,3 +10,7 @@ export interface Movie {
 export interface MovieListResponse {
   movies: Movie[];
 }
+
+export interface MovieDetailsResponse {
+  movie: Movie;
+}

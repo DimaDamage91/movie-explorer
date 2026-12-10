@@ -17,7 +17,7 @@ The starter contains infrastructure only, with no product features.
 ### Frontend (`apps/web`)
 
 - `src/main.tsx` renders `src/App.tsx`.
-- `src/App.tsx` renders the Movie Explorer movie list and the live, debounced search-by-title input (Stories 1–2).
+- `src/App.tsx` renders the Movie Explorer movie list, the live debounced search-by-title input (Stories 1–2), the movie details view (Story 3), and the Watchlist view/actions (Story 4).
 - `src/api.ts` contains the functions that call the backend.
 - Styling uses Tailwind utility classes (`src/index.css` imports Tailwind).
 
@@ -46,7 +46,7 @@ Browser ──► Vite dev server (localhost:5173) ──/api/*──► Express
 
 These are yours to decide based on your requirements. Choose the simplest option that works, and record the choice below.
 
-- **Data storage** — in memory, a JSON file, browser `localStorage`, or a database.
+- **Data storage** — in memory, a JSON file, browser `localStorage`, or a database. (Watchlist uses browser `localStorage`; movie catalog remains local server data.)
 - **API design** — resources, URLs, request/response shapes, error format.
 - **Backend structure** — when and how to split `server.ts` (routers, modules, validation).
 - **Frontend structure** — pages, component folders, routing (whether you need a router at all).
@@ -76,8 +76,23 @@ Also keep the "API endpoints" section up to date.
 | --- | --- | --- | --- |
 | GET | `/api/version` | API name and version | `200 { name, version }` |
 | GET | `/api/movies` | List movies for the browse view. Optional `?search=` returns only movies whose title matches it. | `200 { movies: Movie[] }`, `400 { error }` (invalid `search`), `500 { error }` |
+| GET | `/api/movies/:id` | Load details for one movie by numeric id. | `200 { movie: Movie }`, `400 { error }` (invalid id), `404 { error }` (not found), `500 { error }` |
 
 ## Decision log
+
+### 2026-12-10 — Watchlist stored in browser localStorage
+
+- **Context:** Story 4 requires adding/removing movies to a Watchlist, clearly indicating Watchlist state, and persisting the Watchlist after page reload. The same browser/device is treated as one user and no accounts are in scope.
+- **Decision:** Store Watchlist entries in browser `localStorage` (`movie-explorer.watchlist`) as `{ movieId, addedAt, movie }` records. The frontend loads/saves this list locally; no backend endpoints were added. The UI exposes add/remove actions on movie cards and in movie details, an "In Watchlist" indicator, and a Watchlist view with an empty state.
+- **Alternatives:** Server-side persistence (unnecessary without accounts and adds storage/API complexity), storing only movie IDs (would require refetching every Watchlist movie and make the list less resilient), or using IndexedDB (more complexity than needed for a small list).
+- **Consequences:** Watchlist persists across reloads on the same browser/device but not across devices. Storing a movie snapshot makes Watchlist rendering immediate and keeps the feature independent of search/list state; it also gives Story 5 a clear place to enforce "not in both lists" when Watched is implemented.
+
+### 2026-12-10 — Movie details endpoint and in-place details view
+
+- **Context:** Story 3 requires opening a selected movie's details, showing loading/error states, and allowing retry or returning to the list. The app had only the movie list endpoint and no UI for a selected movie.
+- **Decision:** Added `GET /api/movies/:id` backed by `MovieService.getMovieById`/`MovieRepository.getMovieById`. The endpoint validates numeric ids, returns `404` for unknown movies, and returns the same `Movie` shape as the list in `{ movie }`. On the frontend, selecting a movie card opens an in-place details view in `App.tsx` (no router added) that fetches details from the API, shows loading/error states, supports retry, and provides a "Back to movies" action. Missing overview/rating render as "No overview available." / "Not rated".
+- **Alternatives:** A client-side details panel using only list data (would not satisfy real loading/error/retry for details and would not scale to a remote data source), or adding a router (unnecessary for the current single-view MVP).
+- **Consequences:** The backend contract now supports fetching one movie for future Watchlist/Watched views. The UI stays simple, but `App.tsx` holds more state; if more views are added, splitting into components/pages will be worthwhile.
 
 ### 2026-12-10 — Live (debounced) search in the movie list
 

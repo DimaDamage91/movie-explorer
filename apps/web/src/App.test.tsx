@@ -186,3 +186,163 @@ describe('App live search by title', () => {
     expect(fetchMock).toHaveBeenLastCalledWith('/api/movies?search=matrix', expect.anything());
   });
 });
+
+describe('App movie details', () => {
+  it('opens movie details when a movie is selected', async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/movies') return Promise.resolve(jsonResponse({ movies }));
+      if (url === '/api/movies/1') return Promise.resolve(jsonResponse({ movie: movies[0] }));
+      return Promise.resolve(jsonResponse({ error: 'Not found' }, 404));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'View details for The Matrix' }));
+
+    expect(await screen.findByRole('heading', { name: 'The Matrix', level: 2 })).toBeInTheDocument();
+    expect(screen.getByText('Movie details')).toBeInTheDocument();
+    expect(screen.getByText('1999')).toBeInTheDocument();
+    expect(screen.getByText('8.7')).toBeInTheDocument();
+    expect(screen.getByText('A hacker discovers reality is a simulation.')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'The Matrix poster' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Movies' })).not.toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith('/api/movies/1', expect.anything());
+  });
+
+  it('shows loading state while movie details are being fetched', async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/movies') return Promise.resolve(jsonResponse({ movies }));
+      if (url === '/api/movies/1') return new Promise<Response>(() => {});
+      return Promise.resolve(jsonResponse({ error: 'Not found' }, 404));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'View details for The Matrix' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Loading movie details…');
+  });
+
+  it('shows an error and can retry loading movie details', async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/movies') return Promise.resolve(jsonResponse({ movies }));
+      if (url === '/api/movies/1') {
+        if (fetchMock.mock.calls.filter((c) => String(c[0]) === '/api/movies/1').length === 1) {
+          return Promise.resolve(jsonResponse({ error: 'Failed' }, 500));
+        }
+        return Promise.resolve(jsonResponse({ movie: movies[0] }));
+      }
+      return Promise.resolve(jsonResponse({ error: 'Not found' }, 404));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'View details for The Matrix' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load movie details');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+
+    expect(await screen.findByRole('heading', { name: 'The Matrix', level: 2 })).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/movies/1', expect.anything());
+  });
+
+  it('shows placeholders for missing details and can go back to the list', async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/movies') return Promise.resolve(jsonResponse({ movies }));
+      if (url === '/api/movies/2') {
+        return Promise.resolve(
+          jsonResponse({ movie: { ...movies[1], overview: '  ', rating: null } }),
+        );
+      }
+      return Promise.resolve(jsonResponse({ error: 'Not found' }, 404));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'View details for Mystery Movie' }));
+
+    expect(await screen.findByRole('heading', { name: 'Mystery Movie', level: 2 })).toBeInTheDocument();
+    expect(screen.getByText('Unknown')).toBeInTheDocument();
+    expect(screen.getByText('Not rated')).toBeInTheDocument();
+    expect(screen.getByText('No overview available.')).toBeInTheDocument();
+    expect(screen.getAllByText('No poster').length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back to movies' }));
+
+    expect(await screen.findByRole('heading', { name: 'Movies' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'The Matrix' })).toBeInTheDocument();
+  });
+});
+
+describe('App Watchlist', () => {
+  it('adds and removes a movie from the Watchlist and shows indicator', async () => {
+    mockMoviesFetch(jsonResponse({ movies }));
+
+    render(<App />);
+
+    await screen.findByRole('heading', { name: 'The Matrix' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add The Matrix to Watchlist' }));
+
+    expect(screen.getByRole('button', { name: 'Remove The Matrix from Watchlist' })).toBeInTheDocument();
+    expect(screen.getAllByText('In Watchlist').length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Watchlist (1)' }));
+    expect(screen.getByRole('heading', { name: 'Watchlist' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'The Matrix' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove The Matrix from Watchlist' }));
+
+    expect(await screen.findByText('Your Watchlist is empty')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'The Matrix' })).not.toBeInTheDocument();
+  });
+
+  it('persists Watchlist after reload', async () => {
+    mockMoviesFetch(jsonResponse({ movies }));
+
+    const firstRender = render(<App />);
+    await screen.findByRole('heading', { name: 'The Matrix' });
+    fireEvent.click(screen.getByRole('button', { name: 'Add The Matrix to Watchlist' }));
+    expect(window.localStorage.getItem('movie-explorer.watchlist')).toContain('The Matrix');
+    firstRender.unmount();
+
+    mockMoviesFetch(jsonResponse({ movies }));
+    render(<App />);
+
+    await screen.findByRole('heading', { name: 'The Matrix' });
+    expect(screen.getByRole('button', { name: 'Remove The Matrix from Watchlist' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Watchlist (1)' }));
+    expect(screen.getByRole('heading', { name: 'The Matrix' })).toBeInTheDocument();
+  });
+
+  it('adds and removes from movie details view', async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/movies') return Promise.resolve(jsonResponse({ movies }));
+      if (url === '/api/movies/1') return Promise.resolve(jsonResponse({ movie: movies[0] }));
+      return Promise.resolve(jsonResponse({ error: 'Not found' }, 404));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'View details for The Matrix' }));
+    expect(await screen.findByRole('heading', { name: 'The Matrix', level: 2 })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add to Watchlist' }));
+    expect(screen.getByText('In Watchlist')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove from Watchlist' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove from Watchlist' }));
+    expect(screen.getByRole('button', { name: 'Add to Watchlist' })).toBeInTheDocument();
+  });
+});

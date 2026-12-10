@@ -18,6 +18,10 @@ interface MovieListResponse {
   movies: Movie[];
 }
 
+interface MovieDetailsResponse {
+  movie: Movie;
+}
+
 export async function fetchVersion(signal?: AbortSignal): Promise<VersionInfo> {
   // A relative URL: in development Vite forwards /api/* to the Express server.
   const response = await fetch('/api/version', { signal });
@@ -41,4 +45,15 @@ export async function fetchMovies(search?: string, signal?: AbortSignal): Promis
 
   const data = (await response.json()) as MovieListResponse;
   return data.movies;
+}
+
+export async function fetchMovieDetails(id: number, signal?: AbortSignal): Promise<Movie> {
+  const response = await fetch(`/api/movies/${id}`, { signal });
+
+  if (!response.ok) {
+    throw new Error(`Request failed with status ${response.status}`);
+  }
+
+  const data = (await response.json()) as MovieDetailsResponse;
+  return data.movie;
 }

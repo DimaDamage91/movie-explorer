@@ -19,6 +19,11 @@ export class MovieService {
 
     return movies.filter((movie) => movie.title.toLowerCase().includes(query));
   }
+
+  async getMovieById(id: number): Promise<Movie | null> {
+    if (!Number.isInteger(id) || id < 1) return null;
+    return this.movieRepository.getMovieById(id);
+  }
 }
 
 export const movieService = new MovieService(new LocalMovieRepository());
