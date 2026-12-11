@@ -281,6 +281,64 @@ describe('App movie details', () => {
     expect(await screen.findByRole('heading', { name: 'Movies' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'The Matrix' })).toBeInTheDocument();
   });
+
+  it('shows the TMDB backdrop and genres in movie details', async () => {
+    const movieWithExtras = {
+      ...movies[0],
+      backdropUrl: 'https://example.com/matrix-backdrop.jpg',
+      genres: ['Action', 'Science Fiction'],
+    };
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/movies') return Promise.resolve(jsonResponse({ movies }));
+      if (url === '/api/movies/1') return Promise.resolve(jsonResponse({ movie: movieWithExtras }));
+      return Promise.resolve(jsonResponse({ error: 'Not found' }, 404));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'View details for The Matrix' }));
+
+    expect(await screen.findByRole('heading', { name: 'The Matrix', level: 2 })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'The Matrix backdrop' })).toHaveAttribute(
+      'src',
+      'https://example.com/matrix-backdrop.jpg',
+    );
+    expect(screen.getByText('Action · Science Fiction')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'The Matrix poster' })).toBeInTheDocument();
+  });
+});
+
+describe('App movie pagination', () => {
+  it('loads the next page and returns to the previous page', async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/movies?page=2') {
+        return Promise.resolve(jsonResponse({ movies: [movies[1]], page: 2, totalPages: 2 }));
+      }
+      return Promise.resolve(jsonResponse({ movies: [movies[0]], page: 1, totalPages: 2 }));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<App />);
+
+    await screen.findByRole('heading', { name: 'The Matrix' });
+    expect(screen.getByText('Page 1 of 2')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Previous page' })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
+
+    expect(await screen.findByRole('heading', { name: 'Mystery Movie' })).toBeInTheDocument();
+    expect(screen.getByText('Page 2 of 2')).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/movies?page=2', expect.anything());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Previous page' }));
+
+    expect(await screen.findByRole('heading', { name: 'The Matrix' })).toBeInTheDocument();
+    expect(screen.getByText('Page 1 of 2')).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenLastCalledWith('/api/movies', expect.anything());
+  });
 });
 
 describe('App Watchlist', () => {
@@ -321,6 +379,34 @@ describe('App Watchlist', () => {
     await screen.findByRole('heading', { name: 'The Matrix' });
     expect(screen.getByRole('button', { name: 'Remove The Matrix from Watchlist' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Watchlist (1)' }));
+    expect(screen.getByRole('heading', { name: 'The Matrix' })).toBeInTheDocument();
+  });
+
+  it('keeps Watchlist snapshots saved before backdrop and genres existed', async () => {
+    window.localStorage.setItem(
+      'movie-explorer.watchlist',
+      JSON.stringify([
+        {
+          movieId: 1,
+          addedAt: '2026-12-09T12:00:00.000Z',
+          movie: {
+            id: 1,
+            title: 'The Matrix',
+            releaseYear: 1999,
+            posterUrl: 'https://example.com/matrix.jpg',
+            overview: 'A hacker discovers reality is a simulation.',
+            rating: 8.7,
+          },
+        },
+      ]),
+    );
+    mockMoviesFetch(jsonResponse({ movies }));
+
+    render(<App />);
+    await screen.findByRole('heading', { name: 'The Matrix' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Watchlist (1)' }));
+
     expect(screen.getByRole('heading', { name: 'The Matrix' })).toBeInTheDocument();
   });
 

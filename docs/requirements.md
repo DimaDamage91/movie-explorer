@@ -125,8 +125,13 @@ A movie is in at most one of the two lists: marking a Watchlist movie as watched
 
 ## 7. Open questions
 
-- Which movie data source will be used for the catalog/search/details (for example, a public movie API)? This affects available fields, rating scale, and image URLs. (Architecture decision to record in `docs/architecture.md`.)
-- Should the default movie list show "popular" movies, "now playing" movies, or another curated default? (Default can be "popular" unless changed.)
-- Should the Watchlist and the Watched list store only movie IDs (and re-fetch details) or also store enough movie info to render the lists offline after first load?
-- Is there a preferred rating display format (e.g. `7.8/10`) once the data source is chosen?
-- Is there a preferred display format for the watched date (e.g. `10 Dec 2026` vs. a locale-dependent format)? Should the Watched list be ordered by date watched?
+Resolved decisions (see `docs/architecture.md`):
+
+- **Movie data source:** TMDB, called only by the backend. Ratings use TMDB's 0–10 scale, rounded to one decimal; missing or zero ratings show "Not rated". Image URLs come from TMDB.
+- **Default movie list:** TMDB popular movies. The list and search results are paginated by the backend.
+- **Watchlist and Watched storage:** browser `localStorage` snapshots (`movieId` plus enough movie data to render the lists), not IDs only.
+- **Watched date display:** locale-dependent `en-US` short format, for example `Dec 10, 2026`. The list keeps insertion order (most recently added last).
+
+Still open:
+
+- Should the rating be shown as `8.7` (current) or `8.7/10`?

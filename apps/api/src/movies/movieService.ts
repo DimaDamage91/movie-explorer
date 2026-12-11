@@ -1,6 +1,7 @@
-import type { Movie } from './types.ts';
+import '../env.ts';
+import type { Movie, MoviePage } from './types.ts';
 import type { MovieRepository } from './movieRepository.ts';
-import { LocalMovieRepository } from './movieRepository.ts';
+import { TmdbMovieRepository } from './tmdbMovieRepository.ts';
 
 export class MovieService {
   private readonly movieRepository: MovieRepository;
@@ -9,15 +10,15 @@ export class MovieService {
     this.movieRepository = movieRepository;
   }
 
-  // Without a search term the full movie list is returned. A search term matches
-  // movies whose title contains it, ignoring case and surrounding whitespace.
-  async listMovies(search?: string): Promise<Movie[]> {
-    const movies = await this.movieRepository.listMovies();
-    const query = search?.trim().toLowerCase();
+  // Without a search term the popular movie list is returned. With one, TMDB
+  // searches movie titles and the backend does not filter the results again.
+  async listMovies(search?: string, page = 1): Promise<MoviePage> {
+    const requestedPage = Number.isInteger(page) && page > 0 ? page : 1;
+    const query = search?.trim();
 
-    if (!query) return movies;
+    if (!query) return this.movieRepository.listMovies(requestedPage);
 
-    return movies.filter((movie) => movie.title.toLowerCase().includes(query));
+    return this.movieRepository.searchMovies(query, requestedPage);
   }
 
   async getMovieById(id: number): Promise<Movie | null> {
@@ -26,4 +27,12 @@ export class MovieService {
   }
 }
 
-export const movieService = new MovieService(new LocalMovieRepository());
+export const movieService = new MovieService(
+  new TmdbMovieRepository({
+    apiKey: process.env.TMDB_API_KEY,
+    accessToken: process.env.TMDB_ACCESS_TOKEN,
+    baseUrl: process.env.TMDB_BASE_URL || undefined,
+    imageBaseUrl: process.env.TMDB_IMAGE_BASE_URL || undefined,
+    language: process.env.TMDB_LANGUAGE || undefined,
+  }),
+);

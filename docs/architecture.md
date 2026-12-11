@@ -4,7 +4,7 @@ This file records **how** the application is built and **why**. Keep it short an
 
 ## Provided infrastructure
 
-The starter contains infrastructure only, with no product features.
+The repository contains a complete Movie Explorer: a React frontend, an Express API that loads movie data from TMDB, browser-local Watchlist/Watched storage, and automated tests.
 
 | Part | Location | Technology |
 | --- | --- | --- |
@@ -17,17 +17,20 @@ The starter contains infrastructure only, with no product features.
 ### Frontend (`apps/web`)
 
 - `src/main.tsx` renders `src/App.tsx`.
-- `src/App.tsx` renders the Movie Explorer movie list, the live debounced search-by-title input (Stories 1–2), the movie details view (Story 3), and the Watchlist/Watched views and actions (Stories 4–5).
-- `src/api.ts` contains the functions that call the backend.
+- `src/App.tsx` renders the Movie Explorer movie list with TMDB pagination, the live debounced search-by-title input (Stories 1–2), the movie details view (Story 3), and the Watchlist/Watched views and actions (Stories 4–5).
+- `src/api.ts` contains the functions that call the backend and the API-facing `Movie`/`MoviePage` types.
 - Styling uses Tailwind utility classes (`src/index.css` imports Tailwind).
 
 ### Backend (`apps/api`)
 
 - `src/server.ts` defines Express routes and exports the `app` (so tests can use it without a network port). It starts listening only when the file is run directly.
 - Movie data is isolated behind `src/movies/`:
-  - `types.ts` defines the API-facing movie shape.
-  - `movieRepository.ts` defines the repository interface and a local catalog implementation.
-  - `movieService.ts` provides movie use-case methods used by routes.
+  - `types.ts` defines the API-facing movie shape and pagination types.
+  - `movieRepository.ts` defines the repository interface.
+  - `tmdbMovieRepository.ts` is the TMDB implementation of that interface: popular movies, title search, details, image URLs, mapping and error handling.
+  - `movieService.ts` provides movie use-case methods used by routes and creates the TMDB repository from environment variables.
+- `src/env.ts` loads `.env` from the repository root (and `apps/api/.env` if present) with Node's built-in `process.loadEnvFile`. Real environment variables are not overwritten, so CI and hosting configuration win.
+- TMDB credentials and optional overrides come from `TMDB_ACCESS_TOKEN` (v4 bearer token, preferred), `TMDB_API_KEY` (v3 API key), `TMDB_BASE_URL`, `TMDB_IMAGE_BASE_URL` and `TMDB_LANGUAGE`. They are never sent to the browser.
 - In development Node.js runs the TypeScript file directly (`node --watch`); `npm run build` compiles it to `dist/`.
 - In production (`npm start` runs `dist/server.js`) Express also serves the built frontend from `apps/web/dist` (`serveFrontend`). Every non-`/api` GET request gets `index.html`. The port comes from `PORT`, then `API_PORT`, then 3001.
 
@@ -40,13 +43,14 @@ Browser ──► Vite dev server (localhost:5173) ──/api/*──► Express
 - The frontend uses relative URLs such as `fetch('/api/version')`.
 - In development, the Vite proxy (`apps/web/vite.config.ts`) forwards every `/api/*` request to Express. The browser sees a single origin, so no CORS setup is needed.
 - Ports can be changed with the `API_PORT` and `WEB_PORT` environment variables.
+- Express calls TMDB over HTTPS with credentials from environment variables. The browser never calls TMDB directly, so the API key is not exposed.
 - In production there is no Vite: Express serves the frontend and the API from the same origin, so relative `/api` URLs keep working and still no CORS is needed. The whole application deploys as one Node.js web service (build: `npm run build`, start: `npm start`).
 
 ## Decisions intentionally left open
 
 These are yours to decide based on your requirements. Choose the simplest option that works, and record the choice below.
 
-- **Data storage** — in memory, a JSON file, browser `localStorage`, or a database. (Watchlist and Watched list use browser `localStorage`; movie catalog remains local server data.)
+- **Data storage** — in memory, a JSON file, browser `localStorage`, or a database. (Watchlist and Watched list use browser `localStorage`; the movie catalog is loaded from TMDB by the backend.)
 - **API design** — resources, URLs, request/response shapes, error format.
 - **Backend structure** — when and how to split `server.ts` (routers, modules, validation).
 - **Frontend structure** — pages, component folders, routing (whether you need a router at all).
@@ -75,10 +79,17 @@ Also keep the "API endpoints" section up to date.
 | Method | Path | Description | Response |
 | --- | --- | --- | --- |
 | GET | `/api/version` | API name and version | `200 { name, version }` |
-| GET | `/api/movies` | List movies for the browse view. Optional `?search=` returns only movies whose title matches it. | `200 { movies: Movie[] }`, `400 { error }` (invalid `search`), `500 { error }` |
-| GET | `/api/movies/:id` | Load details for one movie by numeric id. | `200 { movie: Movie }`, `400 { error }` (invalid id), `404 { error }` (not found), `500 { error }` |
+| GET | `/api/movies` | List popular movies for the browse view, with optional `?search=` and `?page=`. `search` returns only movies whose title matches it; `page` is an integer from 1 to 500 and defaults to 1. | `200 { movies: Movie[], page, totalPages }`, `400 { error }` (invalid `search` or `page`), `500 { error }` (unexpected), `502 { error }` (TMDB unavailable), `503 { error }` (TMDB not configured) |
+| GET | `/api/movies/:id` | Load details for one movie by numeric TMDB id. | `200 { movie: Movie }`, `400 { error }` (invalid id), `404 { error }` (not found), `500 { error }` (unexpected), `502 { error }` (TMDB unavailable), `503 { error }` (TMDB not configured) |
 
 ## Decision log
+
+### 2026-12-11 — TMDB as the movie data provider
+
+- **Context:** The catalog started as a local sample. The app needs real popular movies, title search, details, posters/backdrops, release dates, genres and ratings, while keeping TMDB credentials on the backend and preserving all five User Stories.
+- **Decision:** Added `TmdbMovieRepository` behind the existing `MovieRepository`/`MovieService` boundary. It uses TMDB's `/movie/popular`, `/search/movie` and `/movie/{id}` endpoints, maps responses to the existing `Movie` shape, builds image URLs from `poster_path`/`backdrop_path`, and reads language/pages from TMDB. `GET /api/movies` keeps `{ movies }` and adds `page`/`totalPages`; `?search=` uses TMDB search and `?page=` is validated (1–500). Movie details include `genres`; both list and details include `backdropUrl`. Authentication uses `TMDB_ACCESS_TOKEN` (Bearer, preferred) or `TMDB_API_KEY` (`api_key`), loaded from environment variables (`src/env.ts`), never from the frontend. Network/HTTP/invalid-response failures become `502`, missing credentials become `503`, and unexpected errors stay `500`. The frontend adds Prev/Next pagination, a details backdrop and genres, and keeps `backdropUrl`/`genres` optional in stored Watchlist/Watched snapshots so previously saved movies keep loading.
+- **Alternatives:** Calling TMDB directly from React (would expose credentials), keeping the local catalog as a fallback (would hide misconfiguration and mix real and fake data), adding an HTTP client dependency (Node's built-in `fetch` is enough), or adding a client-side router (the in-place details view still works). For tests, a local TMDB fixture server plus mocked repository `fetch` avoids real external requests.
+- **Consequences:** The frontend contract is stable (`{ movies }` still works for older mocks/consumers) while gaining pagination metadata. Every catalog/search/details request needs a configured TMDB key; without one the UI shows an error state with retry. TMDB page 1 is the default "popular" list, matching the resolved requirements question. Watchlist/Watched remain browser-local snapshots and do not depend on TMDB availability after they are saved.
 
 ### 2026-12-10 — Watched list stored in browser localStorage with Watchlist exclusion
 
@@ -108,14 +119,14 @@ Also keep the "API endpoints" section up to date.
 - **Alternatives:** Sending a request on every keystroke (more requests, more flicker), filtering in the browser (would break the backend boundary and the real error state), or keeping the submit button (does not meet the request).
 - **Consequences:** Search feels immediate while one pause in typing costs one request. Results appear about 300 ms after typing stops, so frontend tests wait for the debounce and run slightly slower.
 
-### 2026-12-10 — Server-side title search on `GET /api/movies`
+### 2026-12-10 — Server-side title search on `GET /api/movies` (superseded by TMDB search)
 
 - **Context:** Story 2 requires searching movies by title, with a visible error state when the search request fails and a reset back to the default list. The search therefore has to go through the backend, like the browse list.
 - **Decision:** `GET /api/movies` accepts an optional `search` query parameter. `MovieService.listMovies(search?)` filters the repository result by case-insensitive substring match on `title`, after trimming; a missing or blank `search` returns the full catalog. A non-text `search` (for example a repeated `?search=a&search=b`) is rejected with `400 { error }`. The endpoint keeps its `{ movies }` response shape and the results are not paginated.
 - **Alternatives:** Filtering in the browser (no request could fail, so the error/retry criterion would not be real, and a remote data source would need different code), or a separate `/api/movies/search` route (same response shape as the list endpoint, so it would only duplicate it).
 - **Consequences:** The frontend has one fetch path with an optional search term, and the UI shows real loading, error, no-results and reset states. Search matches only `title`. When a data source with native search (for example TMDB) is added, filtering can move from the service into that repository implementation without changing the HTTP contract.
 
-### 2026-12-09 — Local movie catalog behind repository/service
+### 2026-12-09 — Local movie catalog behind repository/service (superseded by TMDB)
 
 - **Context:** Story 1 requires a browseable movie list. The data source is not chosen yet, but the app must keep the frontend consuming the backend API and allow a future TMDB integration without frontend changes.
 - **Decision:** Added `GET /api/movies` backed by a `MovieRepository`/`MovieService` layer in `apps/api/src/movies/`. The current implementation is `LocalMovieRepository` with realistic sample movie data. The API returns an API-facing `Movie` shape (`id`, `title`, `releaseYear`, `posterUrl`, `overview`, `rating`).

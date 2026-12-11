@@ -2,9 +2,12 @@ import { defineConfig, devices } from '@playwright/test';
 
 const isCI = Boolean(process.env.CI);
 
-// Same defaults and environment variables as apps/api and apps/web/vite.config.ts.
-const apiPort = Number(process.env.API_PORT) || 3001;
-const webPort = Number(process.env.WEB_PORT) || 5173;
+// The E2E suite runs its own servers on separate ports, so it never reuses a
+// development server that may talk to the real TMDB API. It also starts a local
+// TMDB fixture, so no external requests are made while tests run.
+const apiPort = Number(process.env.E2E_API_PORT) || 3101;
+const webPort = Number(process.env.E2E_WEB_PORT) || 5174;
+const tmdbFixturePort = Number(process.env.E2E_TMDB_PORT) || 3999;
 
 // https://playwright.dev/docs/test-configuration
 export default defineConfig({
@@ -18,18 +21,36 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
-  // Playwright starts both apps before the tests and stops them afterwards.
-  // Locally, servers that are already running (for example from `npm run dev`) are reused.
+  // Playwright starts the fixture, both apps and the TMDB mock before the tests
+  // and stops them afterwards. Each server gets the ports and environment above.
   webServer: [
+    {
+      command: 'node e2e/fixtures/tmdbServer.ts',
+      url: `http://127.0.0.1:${tmdbFixturePort}/health`,
+      reuseExistingServer: !isCI,
+      env: {
+        E2E_TMDB_PORT: String(tmdbFixturePort),
+      },
+    },
     {
       command: 'npm run dev -w apps/api',
       url: `http://localhost:${apiPort}/api/version`,
       reuseExistingServer: !isCI,
+      env: {
+        API_PORT: String(apiPort),
+        TMDB_ACCESS_TOKEN: 'e2e-test-token',
+        TMDB_BASE_URL: `http://127.0.0.1:${tmdbFixturePort}/3`,
+        TMDB_IMAGE_BASE_URL: `http://127.0.0.1:${tmdbFixturePort}/images`,
+      },
     },
     {
       command: 'npm run dev -w apps/web',
       url: `http://localhost:${webPort}`,
       reuseExistingServer: !isCI,
+      env: {
+        API_PORT: String(apiPort),
+        WEB_PORT: String(webPort),
+      },
     },
   ],
 });

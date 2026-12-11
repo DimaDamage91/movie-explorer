@@ -1,10 +1,8 @@
-# AI-Ready Full-Stack Starter
+# Movie Explorer
 
-A starter repository for learning **AI-first development** with [OpenCode](https://opencode.ai) and free AI models.
+A full-stack Movie Explorer for browsing popular movies, searching by title, viewing details, keeping a Watchlist and remembering what you have watched. Movie data comes from [The Movie Database (TMDB)](https://developer.themoviedb.org/docs) through the Express backend; the browser never sees the TMDB credentials.
 
-It gives you a working React + Express app with tests and a configured AI environment, but **no product features**. You come up with your own idea and build it with an AI coding agent: requirements → plan → code → checks → deploy.
-
-Everything here is free. You do not need a paid AI subscription.
+The project uses an AI-ready React + Express starter with tests and a configured OpenCode environment: requirements → plan → code → checks → deploy.
 
 ## The guide
 
@@ -26,14 +24,17 @@ Step 2 is about the product: do it in any AI chat. **From Step 3 on, work in Ope
 
 ## Quick start
 
-Requires Git and Node.js 22.18+.
+Requires Git, Node.js 22.18+ and a TMDB account.
 
 ```bash
 npm install
-npm run dev        # API on http://localhost:3001, frontend on http://localhost:5173
-npm run test       # unit tests
-npm run verify     # lint + typecheck + tests + build
+cp .env.example .env   # add TMDB_ACCESS_TOKEN or TMDB_API_KEY
+npm run dev            # API on http://localhost:3001, frontend on http://localhost:5173
+npm run test           # unit tests
+npm run verify         # lint + typecheck + tests + build
 ```
+
+TMDB credentials: create them at https://www.themoviedb.org/settings/api and read [Configure TMDB](docs/development.md#configure-tmdb). Without credentials the app starts but the movie list shows an error with a retry button.
 
 Details: [docs/development.md](docs/development.md).
 
@@ -41,12 +42,13 @@ Details: [docs/development.md](docs/development.md).
 
 ```
 apps/web/        React 19 + Vite + Tailwind CSS frontend
-apps/api/        Express 5 backend (one endpoint: GET /api/version)
-e2e/             Playwright end-to-end tests
+apps/api/        Express 5 backend: TMDB repository/service behind /api/movies
+e2e/             Playwright end-to-end tests with a local TMDB fixture
 docs/            requirements.md, architecture.md, glossary.md, development.md, guide/, demo/ (webinar notes)
 .opencode/       AI agents (analyst; subagents frontend, backend, reviewer) and commands (/plan-feature, /implement, /verify)
 AGENTS.md        rules for AI agents
 opencode.jsonc   OpenCode configuration and permissions
+.env.example     TMDB configuration names and fake/empty values
 ```
 
 React · Vite · Tailwind CSS · TypeScript · Node.js · Express · Vitest · React Testing Library · Supertest · Playwright · ESLint

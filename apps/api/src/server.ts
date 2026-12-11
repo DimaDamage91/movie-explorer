@@ -1,9 +1,35 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import express, { type Express } from 'express';
+import express, { type Express, type Response } from 'express';
 import { movieService } from './movies/movieService.ts';
+import { TmdbApiError, TmdbConfigurationError } from './movies/tmdbMovieRepository.ts';
 import type { MovieListResponse } from './movies/types.ts';
+
+const MAX_MOVIE_PAGE = 500;
+
+function parseMoviePage(value: unknown): number | null {
+  if (value === undefined) return 1;
+  if (typeof value !== 'string' || !/^[0-9]+$/.test(value)) return null;
+
+  const page = Number(value);
+  if (!Number.isSafeInteger(page) || page < 1 || page > MAX_MOVIE_PAGE) return null;
+  return page;
+}
+
+function sendMovieError(response: Response, error: unknown, fallbackMessage: string) {
+  if (error instanceof TmdbConfigurationError) {
+    response.status(503).json({ error: 'Movie data provider is not configured' });
+    return;
+  }
+
+  if (error instanceof TmdbApiError) {
+    response.status(502).json({ error: 'Movie data provider is unavailable' });
+    return;
+  }
+
+  response.status(500).json({ error: fallbackMessage });
+}
 
 interface PackageInfo {
   name: string;
@@ -36,12 +62,23 @@ app.get('/api/movies', async (request, response) => {
     return;
   }
 
+  const page = parseMoviePage(request.query.page);
+
+  if (page === null) {
+    response.status(400).json({ error: `Page must be an integer between 1 and ${MAX_MOVIE_PAGE}` });
+    return;
+  }
+
   try {
-    const movies = await movieService.listMovies(search);
-    const body: MovieListResponse = { movies };
+    const moviePage = await movieService.listMovies(search, page);
+    const body: MovieListResponse = {
+      movies: moviePage.movies,
+      page: moviePage.page,
+      totalPages: moviePage.totalPages,
+    };
     response.json(body);
-  } catch {
-    response.status(500).json({ error: 'Failed to load movies' });
+  } catch (error) {
+    sendMovieError(response, error, 'Failed to load movies');
   }
 });
 
@@ -63,8 +100,8 @@ app.get('/api/movies/:id', async (request, response) => {
     }
 
     response.json({ movie });
-  } catch {
-    response.status(500).json({ error: 'Failed to load movie details' });
+  } catch (error) {
+    sendMovieError(response, error, 'Failed to load movie details');
   }
 });
 

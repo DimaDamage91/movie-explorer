@@ -11,13 +11,19 @@ export interface WatchedEntry {
 function isMovie(value: unknown): value is Movie {
   if (typeof value !== 'object' || value === null) return false;
   const record = value as Record<string, unknown>;
+  const backdropUrl = record.backdropUrl;
+  const genres = record.genres;
+
   return (
     typeof record.id === 'number' &&
     typeof record.title === 'string' &&
     (typeof record.releaseYear === 'number' || record.releaseYear === null) &&
     (typeof record.posterUrl === 'string' || record.posterUrl === null) &&
+    (backdropUrl === undefined || backdropUrl === null || typeof backdropUrl === 'string') &&
     typeof record.overview === 'string' &&
-    (typeof record.rating === 'number' || record.rating === null)
+    (typeof record.rating === 'number' || record.rating === null) &&
+    (genres === undefined ||
+      (Array.isArray(genres) && genres.every((genre) => typeof genre === 'string')))
   );
 }
 

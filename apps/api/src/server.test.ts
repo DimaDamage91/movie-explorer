@@ -1,7 +1,30 @@
 import request from 'supertest';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { app } from './server.ts';
 import { movieService } from './movies/movieService.ts';
+import {
+  TmdbApiError,
+  TmdbConfigurationError,
+} from './movies/tmdbMovieRepository.ts';
+import type { Movie, MoviePage } from './movies/types.ts';
+
+const sampleMovie: Movie = {
+  id: 155,
+  title: 'The Dark Knight',
+  releaseYear: 2008,
+  posterUrl: 'https://image.tmdb.org/t/p/w500/dark-knight.jpg',
+  backdropUrl: 'https://image.tmdb.org/t/p/w1280/dark-knight-backdrop.jpg',
+  overview: 'Batman raises the stakes in his war on crime.',
+  rating: 8.5,
+};
+
+function moviePage(page = 1, movies: Movie[] = [sampleMovie]): MoviePage {
+  return { movies, page, totalPages: 3 };
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe('GET /api/version', () => {
   it('responds with the API name and a semantic version', async () => {
@@ -23,35 +46,54 @@ describe('GET /api/version', () => {
 });
 
 describe('GET /api/movies', () => {
-  it('responds with a movie list containing the fields needed by the UI', async () => {
+  it('responds with a movie page containing the fields needed by the UI', async () => {
+    const spy = vi.spyOn(movieService, 'listMovies').mockResolvedValueOnce(moviePage());
+
     const response = await request(app).get('/api/movies');
 
     expect(response.status).toBe(200);
     expect(response.headers['content-type']).toMatch(/application\/json/);
-    expect(response.body).toHaveProperty('movies');
-    expect(Array.isArray(response.body.movies)).toBe(true);
-    expect(response.body.movies.length).toBeGreaterThan(0);
-
-    for (const movie of response.body.movies) {
-      expect(movie).toEqual(
-        expect.objectContaining({
-          id: expect.any(Number),
-          title: expect.any(String),
-          overview: expect.any(String),
-        }),
-      );
-      expect(movie).toHaveProperty('releaseYear');
-      expect(movie).toHaveProperty('posterUrl');
-      expect(movie).toHaveProperty('rating');
-      expect(
-        movie.releaseYear === null || typeof movie.releaseYear === 'number',
-      ).toBe(true);
-      expect(movie.posterUrl === null || typeof movie.posterUrl === 'string').toBe(true);
-      expect(movie.rating === null || typeof movie.rating === 'number').toBe(true);
-    }
+    expect(response.body).toEqual({
+      movies: [sampleMovie],
+      page: 1,
+      totalPages: 3,
+    });
+    expect(spy).toHaveBeenCalledWith(undefined, 1);
   });
 
-  it('responds with a 500 error when movies cannot be loaded', async () => {
+  it('passes the requested page to the service', async () => {
+    const spy = vi.spyOn(movieService, 'listMovies').mockResolvedValueOnce(moviePage(2));
+
+    const response = await request(app).get('/api/movies').query({ page: '2' });
+
+    expect(response.status).toBe(200);
+    expect(response.body.page).toBe(2);
+    expect(spy).toHaveBeenCalledWith(undefined, 2);
+  });
+
+  it.each(['0', '-1', 'abc', '1.5', '501'])(
+    'rejects the invalid page %s with a 400 error',
+    async (page) => {
+      const spy = vi.spyOn(movieService, 'listMovies').mockResolvedValue(moviePage());
+
+      const response = await request(app).get('/api/movies').query({ page });
+
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual({ error: expect.any(String) });
+      expect(spy).not.toHaveBeenCalled();
+    },
+  );
+
+  it('rejects a repeated page parameter with a 400 error', async () => {
+    const spy = vi.spyOn(movieService, 'listMovies').mockResolvedValue(moviePage());
+
+    const response = await request(app).get('/api/movies?page=1&page=2');
+
+    expect(response.status).toBe(400);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('responds with a 500 error when an unexpected error occurs', async () => {
     const spy = vi.spyOn(movieService, 'listMovies').mockRejectedValueOnce(new Error('boom'));
 
     const response = await request(app).get('/api/movies');
@@ -61,39 +103,67 @@ describe('GET /api/movies', () => {
 
     spy.mockRestore();
   });
+
+  it('responds with a 502 error when the movie provider fails', async () => {
+    vi.spyOn(movieService, 'listMovies').mockRejectedValueOnce(
+      new TmdbApiError('TMDB request failed with status 500.'),
+    );
+
+    const response = await request(app).get('/api/movies');
+
+    expect(response.status).toBe(502);
+    expect(response.body).toEqual({ error: 'Movie data provider is unavailable' });
+  });
+
+  it('responds with a 503 error when TMDB is not configured', async () => {
+    vi.spyOn(movieService, 'listMovies').mockRejectedValueOnce(new TmdbConfigurationError());
+
+    const response = await request(app).get('/api/movies');
+
+    expect(response.status).toBe(503);
+    expect(response.body).toEqual({ error: 'Movie data provider is not configured' });
+  });
 });
 
 describe('GET /api/movies?search=', () => {
-  it('returns only the movies whose title matches, ignoring case', async () => {
+  it('passes the search term to the service', async () => {
+    const spy = vi
+      .spyOn(movieService, 'listMovies')
+      .mockResolvedValueOnce(moviePage(1, [sampleMovie]));
+
     const response = await request(app).get('/api/movies').query({ search: 'GODFATHER' });
 
     expect(response.status).toBe(200);
-    expect(response.body.movies).toHaveLength(1);
-    expect(response.body.movies[0]).toEqual(
-      expect.objectContaining({ title: 'The Godfather' }),
-    );
+    expect(response.body.movies).toEqual([sampleMovie]);
+    expect(spy).toHaveBeenCalledWith('GODFATHER', 1);
   });
 
   it('returns an empty movie list when nothing matches', async () => {
+    vi.spyOn(movieService, 'listMovies').mockResolvedValueOnce(moviePage(1, []));
+
     const response = await request(app).get('/api/movies').query({ search: 'no such movie' });
 
     expect(response.status).toBe(200);
-    expect(response.body).toEqual({ movies: [] });
+    expect(response.body).toEqual({ movies: [], page: 1, totalPages: 3 });
   });
 
-  it('returns the full list for a blank search', async () => {
-    const all = await request(app).get('/api/movies');
-    const blank = await request(app).get('/api/movies').query({ search: '   ' });
+  it('passes a blank search through without treating it as a query', async () => {
+    const spy = vi.spyOn(movieService, 'listMovies').mockResolvedValueOnce(moviePage());
 
-    expect(blank.status).toBe(200);
-    expect(blank.body).toEqual(all.body);
+    const response = await request(app).get('/api/movies').query({ search: '   ' });
+
+    expect(response.status).toBe(200);
+    expect(spy).toHaveBeenCalledWith('   ', 1);
   });
 
   it('rejects a repeated search parameter with a 400 error', async () => {
+    const spy = vi.spyOn(movieService, 'listMovies').mockResolvedValue(moviePage());
+
     const response = await request(app).get('/api/movies?search=godfather&search=matrix');
 
     expect(response.status).toBe(400);
     expect(response.body).toEqual({ error: expect.any(String) });
+    expect(spy).not.toHaveBeenCalled();
   });
 
   it('responds with a 500 error when a search cannot be loaded', async () => {
@@ -110,23 +180,19 @@ describe('GET /api/movies?search=', () => {
 
 describe('GET /api/movies/:id', () => {
   it('responds with a movie when it exists', async () => {
+    const spy = vi.spyOn(movieService, 'getMovieById').mockResolvedValueOnce(sampleMovie);
+
     const response = await request(app).get('/api/movies/155');
 
     expect(response.status).toBe(200);
     expect(response.headers['content-type']).toMatch(/application\/json/);
-    expect(response.body).toEqual({
-      movie: {
-        id: 155,
-        title: 'The Dark Knight',
-        releaseYear: 2008,
-        posterUrl: expect.any(String),
-        overview: expect.any(String),
-        rating: 8.5,
-      },
-    });
+    expect(response.body).toEqual({ movie: sampleMovie });
+    expect(spy).toHaveBeenCalledWith(155);
   });
 
   it('responds with 404 when the movie does not exist', async () => {
+    vi.spyOn(movieService, 'getMovieById').mockResolvedValueOnce(null);
+
     const response = await request(app).get('/api/movies/999999');
 
     expect(response.status).toBe(404);
@@ -134,10 +200,24 @@ describe('GET /api/movies/:id', () => {
   });
 
   it('responds with 400 for an invalid movie id', async () => {
+    const spy = vi.spyOn(movieService, 'getMovieById').mockResolvedValue(null);
+
     const response = await request(app).get('/api/movies/not-a-number');
 
     expect(response.status).toBe(400);
     expect(response.body).toEqual({ error: 'Movie id must be a positive integer' });
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('responds with 502 when the movie provider fails', async () => {
+    vi.spyOn(movieService, 'getMovieById').mockRejectedValueOnce(
+      new TmdbApiError('Could not reach TMDB.'),
+    );
+
+    const response = await request(app).get('/api/movies/155');
+
+    expect(response.status).toBe(502);
+    expect(response.body).toEqual({ error: 'Movie data provider is unavailable' });
   });
 
   it('responds with 500 when movie details cannot be loaded', async () => {

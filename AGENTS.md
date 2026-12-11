@@ -4,7 +4,7 @@ Instructions for AI coding agents working in this repository.
 
 ## Project
 
-A full-stack TypeScript starter. It contains working infrastructure but no product features yet. The application to build is described in `docs/requirements.md`.
+A full-stack TypeScript Movie Explorer described in `docs/requirements.md`. The backend loads movie data from The Movie Database (TMDB); the frontend only calls relative `/api` routes. Watchlist and Watched data stay in browser `localStorage`.
 
 ```
 apps/web/   React 19 + Vite + Tailwind CSS 4 frontend (Vitest + React Testing Library)

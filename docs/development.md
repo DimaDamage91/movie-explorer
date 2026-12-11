@@ -9,19 +9,23 @@ Practical instructions for running, testing and debugging the project.
 ├── apps/
 │   ├── api/                    Express backend
 │   │   ├── src/server.ts       the whole API (exports `app`)
+│   │   ├── src/env.ts          loads local .env files for TMDB configuration
+│   │   ├── src/movies/         MovieRepository, TMDB repository, service and tests
 │   │   ├── src/server.test.ts  API tests (Vitest + Supertest)
 │   │   ├── tsconfig.json       type checking (source + tests)
 │   │   ├── tsconfig.build.json production build (src → dist)
 │   │   └── eslint.config.js
 │   └── web/                    React frontend
-│       ├── src/App.tsx         starter page
+│       ├── src/App.tsx         Movie Explorer UI (list, search, details, lists)
 │       ├── src/api.ts          functions that call the backend
 │       ├── src/App.test.tsx    component tests (Vitest + React Testing Library)
 │       ├── src/test/setup.ts   test setup (jest-dom matchers, cleanup)
 │       ├── vite.config.ts      Vite, /api proxy and Vitest settings
 │       └── eslint.config.js
 ├── e2e/                        Playwright tests
+│   └── fixtures/               local TMDB fixture server and movie data
 ├── docs/                       requirements, architecture, this guide
+├── .env.example                environment variable names (no secrets)
 ├── .opencode/                  OpenCode agents and commands
 ├── AGENTS.md                   instructions for AI agents
 ├── opencode.jsonc              OpenCode configuration
@@ -57,6 +61,37 @@ To add a dependency to one app, run from the root:
 npm install <package> -w apps/web
 npm install -D <package> -w apps/api
 ```
+
+## Configure TMDB
+
+Movie data comes from [The Movie Database (TMDB)](https://developer.themoviedb.org/docs). The backend calls TMDB; the React frontend only calls `/api/...`, so credentials never reach the browser.
+
+1. Create a TMDB account and request API credentials: https://www.themoviedb.org/settings/api
+2. Copy the example file once:
+   ```bash
+   cp .env.example .env
+   ```
+3. Fill in the credentials. The **v4 Read Access Token** is recommended:
+   ```dotenv
+   TMDB_ACCESS_TOKEN=your-read-access-token
+   ```
+   Alternatively use a v3 API key:
+   ```dotenv
+   TMDB_API_KEY=your-api-key
+   ```
+4. Restart `npm run dev` (or `npm start`) so the API reads the new values.
+
+The API loads `.env` from the repository root, and `apps/api/.env` if it exists. Variables already set in the environment win, so hosting platforms and CI keep their own configuration. `.env` is ignored by Git; `.env.example` contains names only.
+
+Optional overrides (defaults shown):
+
+```dotenv
+TMDB_BASE_URL=https://api.themoviedb.org/3
+TMDB_IMAGE_BASE_URL=https://image.tmdb.org/t/p
+TMDB_LANGUAGE=en-US
+```
+
+Without credentials the app still starts, but the movie list shows an error state and retry button. The API returns `503` for a missing configuration and `502` when TMDB cannot be reached.
 
 ## Run the application
 
@@ -122,7 +157,7 @@ npm run test:watch -w apps/api      # backend, re-run on every save
 ```
 
 - Test files live next to the code and end with `.test.ts` or `.test.tsx`.
-- Backend example: `apps/api/src/server.test.ts` sends requests to the exported `app` with Supertest. No server is started.
+- Backend example: `apps/api/src/server.test.ts` sends requests to the exported `app` with Supertest. No server is started. `apps/api/src/movies/tmdbMovieRepository.test.ts` injects a fake `fetch`, so the TMDB repository is tested without external requests.
 - Frontend example: `apps/web/src/App.test.tsx` renders the component in a simulated browser (jsdom), replaces `fetch` with a mock and checks what the user sees.
 
 To add a test, copy the structure of an existing test: `describe` → `it` → arrange, act, assert.
@@ -136,7 +171,7 @@ npm run test:e2e:install   # once: downloads Chromium
 npm run test:e2e
 ```
 
-- `playwright.config.ts` starts the API and the frontend automatically and stops them afterwards. If `npm run dev` is already running, Playwright reuses those servers.
+- `playwright.config.ts` starts a local TMDB fixture, the API and the frontend automatically and stops them afterwards. The fixture makes the suite deterministic and means no real TMDB request is made. The servers use ports 3101 (API), 5174 (frontend) and 3999 (TMDB fixture); override them with `E2E_API_PORT`, `E2E_WEB_PORT` and `E2E_TMDB_PORT`.
 - On Linux you may also need system libraries: `npx playwright install --with-deps chromium`.
 - After a run, open the HTML report with `npx playwright show-report`. Failed tests keep a trace (`test-results/`) that you can open in the report.
 - Debug interactively: `npx playwright test --ui` or `npx playwright test --headed`.
@@ -195,7 +230,7 @@ Errors such as `EADDRINUSE: address already in use :::3001` or `Port 5173 is alr
 ### Playwright fails
 
 - `Executable doesn't exist` → run `npm run test:e2e:install`.
-- `Timed out waiting ... from config.webServer` → a server did not start. Run `npm run dev` and read the errors, and check that no other project is using ports 3001/5173.
+- `Timed out waiting ... from config.webServer` → a server did not start. Run `npm run dev` and read the errors, and check that no other project is using the E2E ports 3101/5174/3999.
 - Tests run against the wrong application → another project's server is running on the same port and Playwright reused it. Stop it, or use different ports (see above).
 
 ### Type or lint errors

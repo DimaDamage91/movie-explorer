@@ -10,12 +10,24 @@ export interface Movie {
   title: string;
   releaseYear: number | null;
   posterUrl: string | null;
+  // Optional for compatibility with Watchlist/Watched snapshots saved before
+  // TMDB support was added. Newer responses include both fields.
+  backdropUrl?: string | null;
   overview: string;
   rating: number | null;
+  genres?: string[];
+}
+
+export interface MoviePage {
+  movies: Movie[];
+  page: number;
+  totalPages: number;
 }
 
 interface MovieListResponse {
   movies: Movie[];
+  page?: number;
+  totalPages?: number;
 }
 
 interface MovieDetailsResponse {
@@ -33,10 +45,18 @@ export async function fetchVersion(signal?: AbortSignal): Promise<VersionInfo> {
   return (await response.json()) as VersionInfo;
 }
 
-// Without a search term the default movie list is requested. With one, the browser
-// asks the backend for movies whose title matches it.
-export async function fetchMovies(search?: string, signal?: AbortSignal): Promise<Movie[]> {
-  const url = search ? `/api/movies?search=${encodeURIComponent(search)}` : '/api/movies';
+// Without a search term the default (popular) movie page is requested. With one,
+// the browser asks the backend for movies whose title matches it.
+export async function fetchMovies(
+  search?: string,
+  page = 1,
+  signal?: AbortSignal,
+): Promise<MoviePage> {
+  const params: string[] = [];
+  if (search) params.push(`search=${encodeURIComponent(search)}`);
+  if (page > 1) params.push(`page=${page}`);
+
+  const url = params.length > 0 ? `/api/movies?${params.join('&')}` : '/api/movies';
   const response = await fetch(url, { signal });
 
   if (!response.ok) {
@@ -44,7 +64,11 @@ export async function fetchMovies(search?: string, signal?: AbortSignal): Promis
   }
 
   const data = (await response.json()) as MovieListResponse;
-  return data.movies;
+  return {
+    movies: data.movies,
+    page: data.page ?? 1,
+    totalPages: data.totalPages ?? 1,
+  };
 }
 
 export async function fetchMovieDetails(id: number, signal?: AbortSignal): Promise<Movie> {

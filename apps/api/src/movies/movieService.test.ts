@@ -1,134 +1,108 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { MovieService } from './movieService.ts';
 import type { MovieRepository } from './movieRepository.ts';
-import type { Movie } from './types.ts';
+import type { Movie, MoviePage } from './types.ts';
+
+const movie: Movie = {
+  id: 1,
+  title: 'Test Movie',
+  releaseYear: 2024,
+  posterUrl: 'https://example.com/poster.jpg',
+  backdropUrl: null,
+  overview: 'A test movie.',
+  rating: 7.5,
+};
+
+function pageResult(page = 1, movies: Movie[] = [movie]): MoviePage {
+  return { movies, page, totalPages: 3 };
+}
+
+function createRepository() {
+  const listMovies = vi.fn<(page?: number) => Promise<MoviePage>>(async () => pageResult());
+  const searchMovies = vi.fn<(query: string, page?: number) => Promise<MoviePage>>(async () =>
+    pageResult(),
+  );
+  const getMovieById = vi.fn<(id: number) => Promise<Movie | null>>(async () => movie);
+
+  const repository: MovieRepository = {
+    listMovies,
+    searchMovies,
+    getMovieById,
+  };
+
+  return { repository, listMovies, searchMovies, getMovieById };
+}
 
 describe('MovieService', () => {
-  it('returns movies from the repository', async () => {
-    const repository: MovieRepository = {
-      async listMovies() {
-        return [
-          {
-            id: 1,
-            title: 'Test Movie',
-            releaseYear: 2024,
-            posterUrl: 'https://example.com/poster.jpg',
-            overview: 'A test movie.',
-            rating: 7.5,
-          },
-        ];
-      },
-      async getMovieById() {
-        return null;
-      },
-    };
-
+  it('returns the popular movie page from the repository', async () => {
+    const { repository, listMovies } = createRepository();
     const service = new MovieService(repository);
 
-    await expect(service.listMovies()).resolves.toEqual([
-      {
-        id: 1,
-        title: 'Test Movie',
-        releaseYear: 2024,
-        posterUrl: 'https://example.com/poster.jpg',
-        overview: 'A test movie.',
-        rating: 7.5,
-      },
-    ]);
-  });
-});
-
-describe('MovieService search by title', () => {
-  const repositoryMovies: Movie[] = [
-    {
-      id: 1,
-      title: 'The Matrix',
-      releaseYear: 1999,
-      posterUrl: 'https://example.com/matrix.jpg',
-      overview: 'A hacker discovers reality is a simulation.',
-      rating: 8.7,
-    },
-    {
-      id: 2,
-      title: 'The Matrix Reloaded',
-      releaseYear: 2003,
-      posterUrl: null,
-      overview: 'The second Matrix movie.',
-      rating: 7.2,
-    },
-    {
-      id: 3,
-      title: 'Inception',
-      releaseYear: 2010,
-      posterUrl: null,
-      overview: 'Dreams within dreams.',
-      rating: 8.4,
-    },
-  ];
-
-  const service = new MovieService({
-    async listMovies() {
-      return repositoryMovies.map((movie) => ({ ...movie }));
-    },
-    async getMovieById(id: number) {
-      const movie = repositoryMovies.find((entry) => entry.id === id);
-      return movie ? { ...movie } : null;
-    },
+    await expect(service.listMovies()).resolves.toEqual(pageResult());
+    expect(listMovies).toHaveBeenCalledWith(1);
   });
 
-  it('returns every movie when no search term is given', async () => {
-    await expect(service.listMovies()).resolves.toEqual(repositoryMovies);
+  it('passes the requested page to the repository', async () => {
+    const { repository, listMovies } = createRepository();
+    const service = new MovieService(repository);
+
+    await service.listMovies(undefined, 4);
+
+    expect(listMovies).toHaveBeenCalledWith(4);
   });
 
-  it('matches part of a title, ignoring case and surrounding whitespace', async () => {
-    await expect(service.listMovies('  MATRIX ')).resolves.toEqual([
-      repositoryMovies[0],
-      repositoryMovies[1],
-    ]);
-  });
+  it('uses the repository search for a trimmed, non-empty query', async () => {
+    const { repository, searchMovies } = createRepository();
+    const service = new MovieService(repository);
 
-  it('returns an empty list when no title matches', async () => {
-    await expect(service.listMovies('godfather')).resolves.toEqual([]);
+    await expect(service.listMovies('  MATRIX ', 2)).resolves.toEqual(pageResult());
+    expect(searchMovies).toHaveBeenCalledWith('MATRIX', 2);
   });
 
   it('treats a blank search term as no search', async () => {
-    await expect(service.listMovies('   ')).resolves.toEqual(repositoryMovies);
+    const { repository, listMovies, searchMovies } = createRepository();
+    const service = new MovieService(repository);
+
+    await service.listMovies('   ', 2);
+
+    expect(listMovies).toHaveBeenCalledWith(2);
+    expect(searchMovies).not.toHaveBeenCalled();
+  });
+
+  it('falls back to page 1 for an invalid page', async () => {
+    const { repository, listMovies } = createRepository();
+    const service = new MovieService(repository);
+
+    await service.listMovies(undefined, 0);
+
+    expect(listMovies).toHaveBeenCalledWith(1);
   });
 });
 
 describe('MovieService getMovieById', () => {
-  const repositoryMovies: Movie[] = [
-    {
-      id: 10,
-      title: 'Interstellar',
-      releaseYear: 2014,
-      posterUrl: 'https://example.com/interstellar.jpg',
-      overview: 'A team travels through a wormhole.',
-      rating: 8.4,
-    },
-  ];
-
-  const service = new MovieService({
-    async listMovies() {
-      return repositoryMovies.map((movie) => ({ ...movie }));
-    },
-    async getMovieById(id: number) {
-      const movie = repositoryMovies.find((entry) => entry.id === id);
-      return movie ? { ...movie } : null;
-    },
-  });
-
   it('returns the movie when it exists', async () => {
-    await expect(service.getMovieById(10)).resolves.toEqual(repositoryMovies[0]);
+    const { repository, getMovieById } = createRepository();
+    const service = new MovieService(repository);
+
+    await expect(service.getMovieById(1)).resolves.toEqual(movie);
+    expect(getMovieById).toHaveBeenCalledWith(1);
   });
 
-  it('returns null when the movie does not exist', async () => {
-    await expect(service.getMovieById(999)).resolves.toBeNull();
-  });
+  it('returns null for invalid ids without calling the repository', async () => {
+    const { repository, getMovieById } = createRepository();
+    const service = new MovieService(repository);
 
-  it('returns null for invalid ids', async () => {
     await expect(service.getMovieById(0)).resolves.toBeNull();
     await expect(service.getMovieById(-1)).resolves.toBeNull();
     await expect(service.getMovieById(1.5)).resolves.toBeNull();
+    expect(getMovieById).not.toHaveBeenCalled();
+  });
+
+  it('propagates repository errors', async () => {
+    const { repository, getMovieById } = createRepository();
+    getMovieById.mockRejectedValueOnce(new Error('TMDB down'));
+    const service = new MovieService(repository);
+
+    await expect(service.getMovieById(1)).rejects.toThrow('TMDB down');
   });
 });
