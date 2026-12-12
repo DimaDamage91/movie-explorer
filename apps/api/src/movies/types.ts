@@ -9,6 +9,8 @@ export interface Movie {
   rating: number | null;
   // Genres are only available from the movie details endpoint, not from list responses.
   genres?: string[];
+  // Runtime is only available from the movie details endpoint, in whole minutes.
+  runtime?: number | null;
 }
 
 export interface MoviePage {

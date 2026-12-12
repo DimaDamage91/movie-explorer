@@ -11,11 +11,12 @@ export interface Movie {
   releaseYear: number | null;
   posterUrl: string | null;
   // Optional for compatibility with Watchlist/Watched snapshots saved before
-  // TMDB support was added. Newer responses include both fields.
+  // TMDB support was added. Newer responses include these fields when available.
   backdropUrl?: string | null;
   overview: string;
   rating: number | null;
   genres?: string[];
+  runtime?: number | null;
 }
 
 export interface MoviePage {

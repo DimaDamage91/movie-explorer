@@ -39,7 +39,26 @@ function formatMovieCount(count: number): string {
 }
 
 function formatRating(rating: number | null): string {
-  return rating === null ? 'Not rated' : String(rating);
+  if (rating === null) return 'Not rated';
+  const rounded = Math.round(rating * 10) / 10;
+  return `${rounded.toFixed(1)}/10`;
+}
+
+function formatRuntime(runtime: number | null | undefined): string | null {
+  if (runtime === null || runtime === undefined || !Number.isInteger(runtime) || runtime <= 0) {
+    return null;
+  }
+  const hours = Math.floor(runtime / 60);
+  const minutes = runtime % 60;
+  if (hours === 0) return `${minutes}m`;
+  if (minutes === 0) return `${hours}h`;
+  return `${hours}h ${minutes}m`;
+}
+
+function formatGenres(genres: string[] | undefined): string | null {
+  if (!genres || genres.length === 0) return null;
+  const cleaned = genres.map((genre) => genre.trim()).filter((genre) => genre !== '');
+  return cleaned.length > 0 ? cleaned.join(' · ') : null;
 }
 
 function formatOverview(overview: string): string {
@@ -462,71 +481,102 @@ export default function App() {
                     </p>
                   </div>
                 ) : (
-                  <ul className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-                    {watchlistEntries.map((entry) => (
-                      <li
-                        key={entry.movieId}
-                        className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 shadow-lg shadow-black/20"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => handleOpenMovie(entry.movie.id)}
-                          className="group block w-full text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
-                          aria-label={`View details for ${entry.movie.title}`}
+                  <ul className="mt-6 grid gap-6 xl:grid-cols-2">
+                    {watchlistEntries.map((entry) => {
+                      const genres = formatGenres(entry.movie.genres);
+                      const runtime = formatRuntime(entry.movie.runtime);
+                      const meta = [formatRating(entry.movie.rating), genres, runtime].filter(
+                        (value): value is string => Boolean(value),
+                      );
+
+                      return (
+                        <li
+                          key={entry.movieId}
+                          className="group flex flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/90 shadow-lg shadow-black/20 transition duration-200 hover:-translate-y-0.5 hover:border-slate-700 hover:shadow-xl hover:shadow-black/30"
                         >
-                          <div className="aspect-[2/3] bg-slate-800">
-                            {entry.movie.posterUrl ? (
-                              <img
-                                src={entry.movie.posterUrl}
-                                alt={`${entry.movie.title} poster`}
-                                className="h-full w-full object-cover transition duration-200 group-hover:scale-[1.01]"
-                                loading="lazy"
-                              />
-                            ) : (
-                              <div className="flex h-full w-full items-center justify-center bg-gradient-to-b from-slate-700 to-slate-900 px-6 text-center">
-                                <div>
-                                  <p className="text-sm font-semibold tracking-wide text-slate-300 uppercase">
-                                    No poster
-                                  </p>
-                                  <p className="mt-2 text-sm text-slate-400">{entry.movie.title}</p>
-                                </div>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenMovie(entry.movie.id)}
+                            className="flex flex-1 flex-col text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 sm:flex-row"
+                            aria-label={`View details for ${entry.movie.title}`}
+                          >
+                            <div className="w-full shrink-0 bg-slate-800 sm:w-40 md:w-44">
+                              <div className="aspect-[2/3] h-full">
+                                {entry.movie.posterUrl ? (
+                                  <img
+                                    src={entry.movie.posterUrl}
+                                    alt={`${entry.movie.title} poster`}
+                                    className="h-full w-full object-cover transition duration-300 group-hover:brightness-105"
+                                    loading="lazy"
+                                  />
+                                ) : (
+                                  <div className="flex h-full min-h-[220px] w-full items-center justify-center bg-gradient-to-b from-slate-700 to-slate-900 px-6 text-center">
+                                    <div>
+                                      <p className="text-sm font-semibold tracking-wide text-slate-300 uppercase">
+                                        No poster
+                                      </p>
+                                      <p className="mt-2 text-sm text-slate-400">{entry.movie.title}</p>
+                                    </div>
+                                  </div>
+                                )}
                               </div>
-                            )}
-                          </div>
-                          <div className="p-4">
-                            <div className="flex items-start justify-between gap-3">
-                              <h3 className="text-lg font-semibold text-white group-hover:text-amber-200">
-                                {entry.movie.title}
-                              </h3>
-                              <span className="inline-flex shrink-0 rounded-full border border-amber-300/40 bg-amber-300/10 px-2.5 py-1 text-xs font-semibold text-amber-200">
-                                In Watchlist
-                              </span>
                             </div>
-                            <p className="mt-1 text-sm text-slate-400">
-                              {formatReleaseYear(entry.movie.releaseYear)}
-                            </p>
+
+                            <div className="flex min-w-0 flex-1 flex-col p-5">
+                              <div className="flex items-start justify-between gap-3">
+                                <div className="min-w-0">
+                                  <h3 className="text-xl font-semibold leading-tight text-white transition group-hover:text-amber-200">
+                                    {entry.movie.title}
+                                  </h3>
+                                  <p className="mt-1 text-sm text-slate-400">
+                                    {formatReleaseYear(entry.movie.releaseYear)}
+                                  </p>
+                                </div>
+                                <span className="inline-flex shrink-0 rounded-full border border-amber-300/40 bg-amber-300/10 px-2.5 py-1 text-xs font-semibold text-amber-200">
+                                  In Watchlist
+                                </span>
+                              </div>
+
+                              {meta.length > 0 && (
+                                <p className="mt-3 text-sm text-slate-300">
+                                  {meta.map((value, index) => (
+                                    <span key={`${value}-${index}`}>
+                                      {index > 0 && <span className="mx-2 text-slate-500">•</span>}
+                                      <span className={index === 0 ? 'font-medium text-amber-100' : undefined}>
+                                        {value}
+                                      </span>
+                                    </span>
+                                  ))}
+                                </p>
+                              )}
+
+                              <p className="mt-4 line-clamp-3 text-sm leading-6 text-slate-300">
+                                {formatOverview(entry.movie.overview)}
+                              </p>
+                            </div>
+                          </button>
+
+                          <div className="flex flex-wrap gap-3 border-t border-slate-800 bg-slate-950/40 px-5 py-4">
+                            <button
+                              type="button"
+                              onClick={() => handleMarkAsWatched(entry.movie)}
+                              aria-label={`Mark ${entry.movie.title} as watched`}
+                              className="inline-flex items-center rounded-lg bg-amber-300 px-3.5 py-2 text-sm font-semibold text-slate-950 transition hover:bg-amber-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
+                            >
+                              Mark as watched
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveFromWatchlist(entry.movieId)}
+                              aria-label={`Remove ${entry.movie.title} from Watchlist`}
+                              className="inline-flex items-center rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm font-semibold text-slate-100 transition hover:border-slate-500 hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
+                            >
+                              Remove from Watchlist
+                            </button>
                           </div>
-                        </button>
-                        <div className="flex flex-wrap gap-3 border-t border-slate-800 px-4 py-3">
-                          <button
-                            type="button"
-                            onClick={() => handleMarkAsWatched(entry.movie)}
-                            aria-label={`Mark ${entry.movie.title} as watched`}
-                            className="inline-flex items-center rounded-lg bg-amber-300 px-3 py-2 text-sm font-semibold text-slate-950 transition hover:bg-amber-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
-                          >
-                            Mark as watched
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveFromWatchlist(entry.movieId)}
-                            aria-label={`Remove ${entry.movie.title} from Watchlist`}
-                            className="inline-flex items-center rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm font-semibold text-slate-100 transition hover:border-slate-500 hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
-                          >
-                            Remove from Watchlist
-                          </button>
-                        </div>
-                      </li>
-                    ))}
+                        </li>
+                      );
+                    })}
                   </ul>
                 )}
               </section>
@@ -549,66 +599,98 @@ export default function App() {
                     </p>
                   </div>
                 ) : (
-                  <ul className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-                    {watchedEntries.map((entry) => (
-                      <li
-                        key={entry.movieId}
-                        className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 shadow-lg shadow-black/20"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => handleOpenMovie(entry.movie.id)}
-                          className="group block w-full text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
-                          aria-label={`View details for ${entry.movie.title}`}
+                  <ul className="mt-6 grid gap-6 xl:grid-cols-2">
+                    {watchedEntries.map((entry) => {
+                      const genres = formatGenres(entry.movie.genres);
+                      const runtime = formatRuntime(entry.movie.runtime);
+                      const meta = [formatRating(entry.movie.rating), genres, runtime].filter(
+                        (value): value is string => Boolean(value),
+                      );
+
+                      return (
+                        <li
+                          key={entry.movieId}
+                          className="group flex flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/90 shadow-lg shadow-black/20 transition duration-200 hover:-translate-y-0.5 hover:border-slate-700 hover:shadow-xl hover:shadow-black/30"
                         >
-                          <div className="aspect-[2/3] bg-slate-800">
-                            {entry.movie.posterUrl ? (
-                              <img
-                                src={entry.movie.posterUrl}
-                                alt={`${entry.movie.title} poster`}
-                                className="h-full w-full object-cover transition duration-200 group-hover:scale-[1.01]"
-                                loading="lazy"
-                              />
-                            ) : (
-                              <div className="flex h-full w-full items-center justify-center bg-gradient-to-b from-slate-700 to-slate-900 px-6 text-center">
-                                <div>
-                                  <p className="text-sm font-semibold tracking-wide text-slate-300 uppercase">
-                                    No poster
-                                  </p>
-                                  <p className="mt-2 text-sm text-slate-400">{entry.movie.title}</p>
-                                </div>
-                              </div>
-                            )}
-                          </div>
-                          <div className="p-4">
-                            <div className="flex items-start justify-between gap-3">
-                              <h3 className="text-lg font-semibold text-white group-hover:text-amber-200">
-                                {entry.movie.title}
-                              </h3>
-                              <span className="inline-flex shrink-0 rounded-full border border-emerald-300/40 bg-emerald-300/10 px-2.5 py-1 text-xs font-semibold text-emerald-200">
-                                Watched
-                              </span>
-                            </div>
-                            <p className="mt-1 text-sm text-slate-400">
-                              {formatReleaseYear(entry.movie.releaseYear)}
-                            </p>
-                            <p className="mt-2 text-sm text-slate-300">
-                              Watched on {formatWatchedDate(entry.watchedAt)}
-                            </p>
-                          </div>
-                        </button>
-                        <div className="border-t border-slate-800 px-4 py-3">
                           <button
                             type="button"
-                            onClick={() => handleRemoveFromWatched(entry.movieId)}
-                            aria-label={`Remove ${entry.movie.title} from Watched`}
-                            className="inline-flex items-center rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm font-semibold text-slate-100 transition hover:border-slate-500 hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
+                            onClick={() => handleOpenMovie(entry.movie.id)}
+                            className="flex flex-1 flex-col text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 sm:flex-row"
+                            aria-label={`View details for ${entry.movie.title}`}
                           >
-                            Remove from Watched
+                            <div className="w-full shrink-0 bg-slate-800 sm:w-40 md:w-44">
+                              <div className="aspect-[2/3] h-full">
+                                {entry.movie.posterUrl ? (
+                                  <img
+                                    src={entry.movie.posterUrl}
+                                    alt={`${entry.movie.title} poster`}
+                                    className="h-full w-full object-cover transition duration-300 group-hover:brightness-105"
+                                    loading="lazy"
+                                  />
+                                ) : (
+                                  <div className="flex h-full min-h-[220px] w-full items-center justify-center bg-gradient-to-b from-slate-700 to-slate-900 px-6 text-center">
+                                    <div>
+                                      <p className="text-sm font-semibold tracking-wide text-slate-300 uppercase">
+                                        No poster
+                                      </p>
+                                      <p className="mt-2 text-sm text-slate-400">{entry.movie.title}</p>
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="flex min-w-0 flex-1 flex-col p-5">
+                              <div className="flex items-start justify-between gap-3">
+                                <div className="min-w-0">
+                                  <h3 className="text-xl font-semibold leading-tight text-white transition group-hover:text-amber-200">
+                                    {entry.movie.title}
+                                  </h3>
+                                  <p className="mt-1 text-sm text-slate-400">
+                                    {formatReleaseYear(entry.movie.releaseYear)}
+                                  </p>
+                                </div>
+                                <span className="inline-flex shrink-0 rounded-full border border-emerald-300/40 bg-emerald-300/10 px-2.5 py-1 text-xs font-semibold text-emerald-200">
+                                  Watched
+                                </span>
+                              </div>
+
+                              {meta.length > 0 && (
+                                <p className="mt-3 text-sm text-slate-300">
+                                  {meta.map((value, index) => (
+                                    <span key={`${value}-${index}`}>
+                                      {index > 0 && <span className="mx-2 text-slate-500">•</span>}
+                                      <span className={index === 0 ? 'font-medium text-amber-100' : undefined}>
+                                        {value}
+                                      </span>
+                                    </span>
+                                  ))}
+                                </p>
+                              )}
+
+                              <p className="mt-4 line-clamp-3 text-sm leading-6 text-slate-300">
+                                {formatOverview(entry.movie.overview)}
+                              </p>
+
+                              <p className="mt-4 inline-flex w-fit items-center rounded-full bg-slate-800 px-3 py-1 text-xs font-medium text-slate-200">
+                                Watched on {formatWatchedDate(entry.watchedAt)}
+                              </p>
+                            </div>
                           </button>
-                        </div>
-                      </li>
-                    ))}
+
+                          <div className="border-t border-slate-800 bg-slate-950/40 px-5 py-4">
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveFromWatched(entry.movieId)}
+                              aria-label={`Remove ${entry.movie.title} from Watched`}
+                              className="inline-flex items-center rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm font-semibold text-slate-100 transition hover:border-slate-500 hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
+                            >
+                              Remove from Watched
+                            </button>
+                          </div>
+                        </li>
+                      );
+                    })}
                   </ul>
                 )}
               </section>
@@ -764,6 +846,14 @@ export default function App() {
                           {formatRating(movieDetailsStatus.movie.rating)}
                         </dd>
                       </div>
+                      {formatRuntime(movieDetailsStatus.movie.runtime) && (
+                        <div>
+                          <dt className="text-sm font-medium text-slate-400">Runtime</dt>
+                          <dd className="mt-1 text-base text-slate-100">
+                            {formatRuntime(movieDetailsStatus.movie.runtime)}
+                          </dd>
+                        </div>
+                      )}
                     </dl>
 
                     <div className="mt-8">

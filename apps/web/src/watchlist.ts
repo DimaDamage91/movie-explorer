@@ -13,6 +13,7 @@ function isMovie(value: unknown): value is Movie {
   const record = value as Record<string, unknown>;
   const backdropUrl = record.backdropUrl;
   const genres = record.genres;
+  const runtime = record.runtime;
 
   return (
     typeof record.id === 'number' &&
@@ -23,7 +24,8 @@ function isMovie(value: unknown): value is Movie {
     typeof record.overview === 'string' &&
     (typeof record.rating === 'number' || record.rating === null) &&
     (genres === undefined ||
-      (Array.isArray(genres) && genres.every((genre) => typeof genre === 'string')))
+      (Array.isArray(genres) && genres.every((genre) => typeof genre === 'string'))) &&
+    (runtime === undefined || runtime === null || typeof runtime === 'number')
   );
 }
 

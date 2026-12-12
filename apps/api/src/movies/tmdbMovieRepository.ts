@@ -74,6 +74,10 @@ function parseRating(value: unknown): number | null {
   return Math.round(value * 10) / 10;
 }
 
+function parseRuntime(value: unknown): number | null {
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : null;
+}
+
 function imageUrl(imageBaseUrl: string, size: string, value: unknown): string | null {
   const imagePath = asNonEmptyString(value);
   if (imagePath === null) return null;
@@ -113,6 +117,9 @@ function mapMovie(item: unknown, imageBaseUrl: string, fallbackId?: number): Mov
 
   const genres = mapGenres(item.genres);
   if (genres !== undefined) movie.genres = genres;
+
+  const runtime = parseRuntime(item.runtime);
+  if (runtime !== null) movie.runtime = runtime;
 
   return movie;
 }

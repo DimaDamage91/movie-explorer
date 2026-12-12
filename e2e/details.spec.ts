@@ -8,7 +8,7 @@ test('user can open movie details and go back to the list', async ({ page }) => 
   await expect(page.getByRole('heading', { level: 2, name: 'The Dark Knight' })).toBeVisible();
   await expect(page.getByText('Movie details')).toBeVisible();
   await expect(page.getByText('2008')).toBeVisible();
-  await expect(page.getByText('8.5')).toBeVisible();
+  await expect(page.getByText('8.5/10')).toBeVisible();
   await expect(page.getByText(/Batman raises the stakes/)).toBeVisible();
   await expect(page.getByRole('img', { name: 'The Dark Knight poster' })).toBeVisible();
   await expect(page.getByRole('heading', { level: 2, name: 'Movies' })).toHaveCount(0);

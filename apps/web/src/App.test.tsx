@@ -204,7 +204,7 @@ describe('App movie details', () => {
     expect(await screen.findByRole('heading', { name: 'The Matrix', level: 2 })).toBeInTheDocument();
     expect(screen.getByText('Movie details')).toBeInTheDocument();
     expect(screen.getByText('1999')).toBeInTheDocument();
-    expect(screen.getByText('8.7')).toBeInTheDocument();
+    expect(screen.getByText('8.7/10')).toBeInTheDocument();
     expect(screen.getByText('A hacker discovers reality is a simulation.')).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'The Matrix poster' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Movies' })).not.toBeInTheDocument();
@@ -410,6 +410,54 @@ describe('App Watchlist', () => {
     expect(screen.getByRole('heading', { name: 'The Matrix' })).toBeInTheDocument();
   });
 
+  it('shows rich movie info on Watchlist cards and handles missing optional fields', async () => {
+    window.localStorage.setItem(
+      'movie-explorer.watchlist',
+      JSON.stringify([
+        {
+          movieId: 1,
+          addedAt: '2026-12-09T12:00:00.000Z',
+          movie: {
+            id: 1,
+            title: 'The Matrix',
+            releaseYear: 1999,
+            posterUrl: 'https://example.com/matrix.jpg',
+            overview: 'A hacker discovers reality is a simulation.',
+            rating: 8.7,
+            genres: ['Action', 'Science Fiction'],
+            runtime: 136,
+          },
+        },
+        {
+          movieId: 2,
+          addedAt: '2026-12-09T12:01:00.000Z',
+          movie: {
+            id: 2,
+            title: 'Mystery Movie',
+            releaseYear: null,
+            posterUrl: null,
+            overview: '',
+            rating: null,
+          },
+        },
+      ]),
+    );
+    mockMoviesFetch(jsonResponse({ movies }));
+
+    render(<App />);
+    await screen.findByRole('heading', { name: 'The Matrix' });
+    fireEvent.click(screen.getByRole('button', { name: 'Watchlist (2)' }));
+
+    expect(screen.getByText('8.7/10')).toBeInTheDocument();
+    expect(screen.getByText('Action · Science Fiction')).toBeInTheDocument();
+    expect(screen.getByText('2h 16m')).toBeInTheDocument();
+    expect(screen.getByText('A hacker discovers reality is a simulation.')).toBeInTheDocument();
+
+    expect(screen.getByText('Not rated')).toBeInTheDocument();
+    expect(screen.getByText('No overview available.')).toBeInTheDocument();
+    expect(screen.getAllByText('No poster').length).toBeGreaterThan(0);
+  });
+
   it('adds and removes from movie details view', async () => {
     const fetchMock = vi.fn((input: RequestInfo | URL) => {
       const url = String(input);
@@ -482,6 +530,35 @@ describe('App Watched', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove The Matrix from Watched' }));
 
     expect(await screen.findByText('No watched movies yet')).toBeInTheDocument();
+  });
+
+  it('shows rich movie info on Watched cards', async () => {
+    window.localStorage.setItem(
+      'movie-explorer.watched',
+      JSON.stringify([
+        {
+          movieId: 1,
+          watchedAt: '2026-12-10T12:00:00.000Z',
+          movie: {
+            ...movies[0],
+            genres: ['Action', 'Science Fiction'],
+            runtime: 136,
+            backdropUrl: 'https://example.com/matrix-backdrop.jpg',
+          },
+        },
+      ]),
+    );
+    mockMoviesFetch(jsonResponse({ movies }));
+
+    render(<App />);
+    await screen.findByRole('heading', { name: 'The Matrix' });
+    fireEvent.click(screen.getByRole('button', { name: 'Watched (1)' }));
+
+    expect(screen.getByText('8.7/10')).toBeInTheDocument();
+    expect(screen.getByText('Action · Science Fiction')).toBeInTheDocument();
+    expect(screen.getByText('2h 16m')).toBeInTheDocument();
+    expect(screen.getByText('A hacker discovers reality is a simulation.')).toBeInTheDocument();
+    expect(screen.getByText('Watched on Dec 10, 2026')).toBeInTheDocument();
   });
 
   it('persists Watched list after reload and prevents duplicates across lists', async () => {
