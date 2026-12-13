@@ -17,9 +17,9 @@ The repository contains a complete Movie Explorer: a React frontend, an Express 
 ### Frontend (`apps/web`)
 
 - `src/main.tsx` renders `src/App.tsx`.
-- `src/App.tsx` renders the Movie Explorer movie list with TMDB pagination, the live debounced search-by-title input (Stories 1–2), the movie details view (Story 3), and the Watchlist/Watched views and actions (Stories 4–5). Movie cards show genres and runtime; the details view also shows director and cast.
+- `src/App.tsx` renders the Movie Explorer movie list with TMDB pagination, the live debounced search-by-title input (Stories 1–2), the movie details view (Story 3), and the Watchlist/Watched views and actions (Stories 4–5). The layout is a sticky streaming-style header, a featured-movie hero, shared poster cards and a cinematic details view. Movie cards show genres and runtime; the details view also shows director and cast.
 - `src/api.ts` contains the functions that call the backend and the API-facing `Movie`/`MoviePage` types.
-- Styling uses Tailwind utility classes (`src/index.css` imports Tailwind).
+- Styling uses Tailwind utility classes (`src/index.css` imports Tailwind). Colours come from design tokens declared in the `@theme` block of `src/index.css` (graphite backgrounds, card surface, orange accent, ink/muted text, border). Components use generated utilities such as `bg-graphite`, `bg-card`, `text-accent` and `border-line`, so the whole palette can be changed in one place.
 
 ### Backend (`apps/api`)
 
@@ -83,6 +83,13 @@ Also keep the "API endpoints" section up to date.
 | GET | `/api/movies/:id` | Load details for one movie by numeric TMDB id, including `genres`, `runtime`, `director` and `cast`. | `200 { movie: Movie }`, `400 { error }` (invalid id), `404 { error }` (not found), `500 { error }` (unexpected), `502 { error }` (TMDB unavailable), `503 { error }` (TMDB not configured) |
 
 ## Decision log
+
+### 2026-12-13 — Cinematic dark UI with centralized design tokens
+
+- **Context:** The application needed a complete visual redesign in a modern cinematic dark style with orange accents, while keeping every existing behaviour, API contract, accessible name and test intact. Hard-coded colours scattered across components would make future retheming expensive.
+- **Decision:** Added design tokens in `src/index.css` via Tailwind CSS 4's `@theme` block: `graphite` (#242424) background, `graphite-deep` (#1C1C1C) header/secondary surfaces, `card` (#303030) cards, `accent` (#F97316) / `accent-hover` (#FB923C) actions and highlights, `ink` (#F5F5F5) / `muted` (#A3A3A3) text and `line` (#3F3F3F) borders, plus shared card/glow shadows. Components only use the generated utilities. `App.tsx` was restructured into a sticky streaming-style header (brand, pill navigation with orange active state, search), a featured-movie hero on the Movies page, shared poster-forward cards for Movies/Watchlist/Watched, and a backdrop-led details view. Navigation, search, pagination, Watchlist/Watched actions, localStorage backfill, loading/error/empty states and all user-visible labels are unchanged. The page title and favicon were updated to Movie Explorer.
+- **Alternatives:** Keeping ad-hoc Tailwind palette classes (fast now, but changing the palette later means editing every component), a full component-library dependency (unnecessary for this size) or CSS-in-JS (extra runtime and another dependency).
+- **Consequences:** The entire colour scheme can be changed in `src/index.css`; no component contains a literal colour. The redesign is presentational only, so backend logic, API shapes, TMDB integration and stored snapshots are untouched. The hero and card components live inside `App.tsx`; if the UI grows further it should be split into files.
 
 ### 2026-12-13 — Genres/runtime on all cards and TMDB credits on details
 

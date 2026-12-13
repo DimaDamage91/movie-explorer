@@ -20,6 +20,16 @@ import {
 // Wait for a short pause in typing so that a request is not sent for every keystroke.
 const SEARCH_DEBOUNCE_MS = 300;
 
+// Shared button and badge styles keep the visual language consistent.
+const FOCUS_RING =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-graphite';
+const PRIMARY_BUTTON = `inline-flex items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-graphite-deep transition duration-200 hover:bg-accent-hover active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`;
+const SECONDARY_BUTTON = `inline-flex items-center justify-center gap-2 rounded-lg border border-line bg-card px-4 py-2 text-sm font-semibold text-ink transition duration-200 hover:border-accent/60 hover:bg-raised active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`;
+const ACCENT_BADGE =
+  'inline-flex items-center rounded-full border border-accent/40 bg-accent/10 px-3 py-1 text-xs font-semibold text-accent';
+const NEUTRAL_BADGE =
+  'inline-flex items-center rounded-full border border-line bg-graphite-deep/80 px-3 py-1 text-xs font-semibold text-ink';
+
 type MoviesStatus =
   | { state: 'loading' }
   | { state: 'ready'; movies: Movie[]; totalPages: number }
@@ -129,6 +139,73 @@ function mergeEntryMetadata<T extends WatchlistEntry | WatchedEntry>(
   return changed ? next : entries;
 }
 
+function FilmIcon({ className = '' }: { className?: string }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+    >
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4" />
+    </svg>
+  );
+}
+
+function PosterFrame({
+  movie,
+  className = '',
+  zoomOnHover = true,
+}: {
+  movie: Movie;
+  className?: string;
+  zoomOnHover?: boolean;
+}) {
+  return (
+    <div className={`relative overflow-hidden bg-graphite-deep ${className}`}>
+      {movie.posterUrl ? (
+        <img
+          src={movie.posterUrl}
+          alt={`${movie.title} poster`}
+          loading="lazy"
+          className={`h-full w-full object-cover transition duration-500 ${
+            zoomOnHover ? 'group-hover:scale-[1.04] group-hover:brightness-110' : ''
+          }`}
+        />
+      ) : (
+        <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-raised via-card to-graphite-deep px-4 text-center">
+          <div>
+            <FilmIcon className="mx-auto h-8 w-8 text-muted/60" />
+            <p className="mt-3 text-xs font-semibold tracking-[0.2em] text-muted uppercase">
+              No poster
+            </p>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function RatingBadge({ rating, className = '' }: { rating: number | null; className?: string }) {
+  if (rating === null) return null;
+
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-md border border-line/70 bg-graphite-deep/85 px-2 py-1 text-xs font-semibold text-ink backdrop-blur ${className}`}
+    >
+      <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" className="h-3.5 w-3.5 text-accent">
+        <path d="M10 1.6l2.55 5.2 5.75.85-4.15 4.05.98 5.72L10 14.72 4.87 17.4l.98-5.72L1.7 7.65l5.75-.85L10 1.6z" />
+      </svg>
+      <span>{formatRating(rating)}</span>
+    </span>
+  );
+}
+
 // Genres and runtime on the movie cards use the same formatting everywhere.
 function MovieCardMeta({ movie, className = '' }: { movie: Movie; className?: string }) {
   const values = [formatGenres(movie.genres), formatRuntime(movie.runtime)].filter(
@@ -138,11 +215,27 @@ function MovieCardMeta({ movie, className = '' }: { movie: Movie; className?: st
   if (values.length === 0) return null;
 
   return (
-    <p className={`text-sm text-slate-300 ${className}`}>
+    <p className={`flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted ${className}`}>
       {values.map((value, index) => (
-        <span key={`${value}-${index}`}>
-          {index > 0 && <span className="mx-2 text-slate-500">•</span>}
-          <span className={index === 0 ? 'font-medium text-amber-100' : undefined}>{value}</span>
+        <span key={`${value}-${index}`} className="inline-flex items-center gap-2">
+          {index > 0 && <span aria-hidden="true" className="h-1 w-1 rounded-full bg-line" />}
+          <span className={index === 0 ? 'font-medium text-ink' : undefined}>{value}</span>
+        </span>
+      ))}
+    </p>
+  );
+}
+
+// Rating, genres and runtime for saved movies (Watchlist and Watched).
+function SavedMovieMeta({ values, className = '' }: { values: string[]; className?: string }) {
+  if (values.length === 0) return null;
+
+  return (
+    <p className={`flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted ${className}`}>
+      {values.map((value, index) => (
+        <span key={`${value}-${index}`} className="inline-flex items-center gap-2">
+          {index > 0 && <span aria-hidden="true" className="h-1 w-1 rounded-full bg-line" />}
+          <span className={index === 0 ? 'font-semibold text-accent' : undefined}>{value}</span>
         </span>
       ))}
     </p>
@@ -153,7 +246,7 @@ function CastList({ cast }: { cast: string[] | undefined }) {
   const members = formatCast(cast);
 
   if (members.length === 0) {
-    return <p className="mt-2 text-base text-slate-300">No cast information available.</p>;
+    return <p className="mt-3 text-base text-muted">No cast information available.</p>;
   }
 
   return (
@@ -161,12 +254,286 @@ function CastList({ cast }: { cast: string[] | undefined }) {
       {members.map((member) => (
         <li
           key={member}
-          className="rounded-full border border-slate-700 bg-slate-800 px-3 py-1 text-sm text-slate-200"
+          className="rounded-full border border-line bg-graphite-deep/70 px-3 py-1 text-sm text-ink"
         >
           {member}
         </li>
       ))}
     </ul>
+  );
+}
+
+type EmptyStateKind = 'movies' | 'watchlist' | 'watched';
+
+function EmptyState({
+  kind,
+  title,
+  description,
+}: {
+  kind: EmptyStateKind;
+  title: string;
+  description: string;
+}) {
+  return (
+    <div className="mt-6 flex flex-col items-center rounded-2xl border border-dashed border-line bg-card/40 px-6 py-14 text-center">
+      <span className="flex h-12 w-12 items-center justify-center rounded-full border border-line bg-graphite-deep text-accent">
+        {kind === 'watched' ? (
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="h-5 w-5"
+          >
+            <path d="M20 6L9 17l-5-5" />
+          </svg>
+        ) : kind === 'watchlist' ? (
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="h-5 w-5"
+          >
+            <path d="M6 4h12a1 1 0 0 1 1 1v15l-7-4-7 4V5a1 1 0 0 1 1-1z" />
+          </svg>
+        ) : (
+          <FilmIcon className="h-5 w-5" />
+        )}
+      </span>
+      <p className="mt-5 text-lg font-semibold text-ink">{title}</p>
+      <p className="mt-2 max-w-md text-sm leading-6 text-muted">{description}</p>
+    </div>
+  );
+}
+
+function MovieCardSkeleton() {
+  return (
+    <div aria-hidden="true" className="overflow-hidden rounded-xl border border-line/60 bg-card">
+      <div className="aspect-[2/3] animate-pulse bg-raised" />
+      <div className="space-y-3 p-4">
+        <div className="h-4 w-3/4 animate-pulse rounded bg-raised" />
+        <div className="h-3 w-1/3 animate-pulse rounded bg-raised" />
+        <div className="h-3 w-2/3 animate-pulse rounded bg-raised" />
+      </div>
+    </div>
+  );
+}
+
+function HeroBanner({ movie, onOpen }: { movie: Movie; onOpen: (movieId: number) => void }) {
+  return (
+    <section
+      aria-label="Featured movie"
+      className="relative mt-6 overflow-hidden rounded-2xl border border-line/70 bg-graphite-deep shadow-card"
+    >
+      {movie.backdropUrl ? (
+        <img
+          src={movie.backdropUrl}
+          alt=""
+          loading="lazy"
+          className="absolute inset-0 h-full w-full object-cover opacity-60"
+        />
+      ) : (
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(249,115,22,0.28),transparent_60%)]"
+        />
+      )}
+      <div
+        aria-hidden="true"
+        className="absolute inset-0 bg-gradient-to-r from-graphite-deep via-graphite-deep/85 to-graphite-deep/20"
+      />
+      <div
+        aria-hidden="true"
+        className="absolute inset-0 bg-gradient-to-t from-graphite-deep via-graphite-deep/20 to-transparent"
+      />
+      <div className="relative flex min-h-[340px] max-w-3xl flex-col items-start justify-end gap-4 p-6 sm:min-h-[420px] sm:p-10">
+        <span className="inline-flex items-center rounded-full border border-accent/40 bg-accent/10 px-3 py-1 text-xs font-semibold tracking-[0.2em] text-accent uppercase">
+          Featured
+        </span>
+        <p className="text-3xl leading-tight font-bold tracking-tight text-ink sm:text-4xl lg:text-5xl">
+          {movie.title}
+        </p>
+        <RatingBadge rating={movie.rating} />
+        <p className="max-w-xl text-sm leading-6 text-muted sm:text-base">
+          {formatOverview(movie.overview)}
+        </p>
+        <button type="button" onClick={() => onOpen(movie.id)} className={`${PRIMARY_BUTTON} mt-1`}>
+          <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4">
+            <path d="M6.5 4.2a.8.8 0 0 1 1.2-.7l8 5.8a.8.8 0 0 1 0 1.4l-8 5.8a.8.8 0 0 1-1.2-.7V4.2z" />
+          </svg>
+          View featured movie
+        </button>
+      </div>
+    </section>
+  );
+}
+
+function MovieGridCard({
+  movie,
+  inWatchlist,
+  watched,
+  onOpen,
+  onAddToWatchlist,
+  onRemoveFromWatchlist,
+}: {
+  movie: Movie;
+  inWatchlist: boolean;
+  watched: boolean;
+  onOpen: (movieId: number) => void;
+  onAddToWatchlist: (movie: Movie) => void;
+  onRemoveFromWatchlist: (movieId: number) => void;
+}) {
+  return (
+    <li className="group flex flex-col overflow-hidden rounded-xl border border-line/70 bg-card shadow-card transition duration-300 hover:-translate-y-1 hover:border-accent/50 hover:shadow-glow">
+      <button
+        type="button"
+        onClick={() => onOpen(movie.id)}
+        aria-label={`View details for ${movie.title}`}
+        className={`flex flex-1 flex-col text-left ${FOCUS_RING}`}
+      >
+        <div className="relative">
+          <PosterFrame movie={movie} className="aspect-[2/3]" />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-graphite-deep/80 via-transparent to-transparent opacity-70"
+          />
+          <div className="absolute inset-x-3 top-3 flex items-start justify-between gap-2">
+            <RatingBadge rating={movie.rating} />
+            <div className="flex flex-col items-end gap-2">
+              {inWatchlist && <span className={ACCENT_BADGE}>In Watchlist</span>}
+              {watched && <span className={NEUTRAL_BADGE}>Watched</span>}
+            </div>
+          </div>
+        </div>
+        <div className="flex flex-1 flex-col p-4">
+          <h3 className="text-base leading-snug font-semibold text-ink transition duration-200 group-hover:text-accent-hover">
+            {movie.title}
+          </h3>
+          <p className="mt-1 text-sm text-muted">{formatReleaseYear(movie.releaseYear)}</p>
+          <MovieCardMeta movie={movie} className="mt-2" />
+        </div>
+      </button>
+      <div className="border-t border-line/70 px-4 py-3">
+        {watched ? (
+          <p className="text-sm font-medium text-accent">Watched</p>
+        ) : inWatchlist ? (
+          <button
+            type="button"
+            onClick={() => onRemoveFromWatchlist(movie.id)}
+            aria-label={`Remove ${movie.title} from Watchlist`}
+            className={`${SECONDARY_BUTTON} w-full`}
+          >
+            Remove from Watchlist
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => onAddToWatchlist(movie)}
+            aria-label={`Add ${movie.title} to Watchlist`}
+            className={`${PRIMARY_BUTTON} w-full`}
+          >
+            Add to Watchlist
+          </button>
+        )}
+      </div>
+    </li>
+  );
+}
+
+function SavedMovieCard({
+  movie,
+  kind,
+  watchedAt,
+  onOpen,
+  onMarkAsWatched,
+  onRemove,
+}: {
+  movie: Movie;
+  kind: 'watchlist' | 'watched';
+  watchedAt?: string;
+  onOpen: (movieId: number) => void;
+  onMarkAsWatched?: (movie: Movie) => void;
+  onRemove: (movieId: number) => void;
+}) {
+  const meta = [formatRating(movie.rating), formatGenres(movie.genres), formatRuntime(movie.runtime)].filter(
+    (value): value is string => Boolean(value),
+  );
+
+  return (
+    <li className="group flex flex-col overflow-hidden rounded-xl border border-line/70 bg-card shadow-card transition duration-300 hover:-translate-y-1 hover:border-accent/50 hover:shadow-glow">
+      <button
+        type="button"
+        onClick={() => onOpen(movie.id)}
+        aria-label={`View details for ${movie.title}`}
+        className={`flex flex-1 flex-col text-left ${FOCUS_RING}`}
+      >
+        <div className="relative">
+          <PosterFrame movie={movie} className="aspect-[2/3]" />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-graphite-deep/80 via-transparent to-transparent opacity-70"
+          />
+          <div className="absolute inset-x-3 top-3 flex justify-end">
+            <span className={kind === 'watchlist' ? ACCENT_BADGE : NEUTRAL_BADGE}>
+              {kind === 'watchlist' ? 'In Watchlist' : 'Watched'}
+            </span>
+          </div>
+        </div>
+        <div className="flex flex-1 flex-col p-4">
+          <h3 className="text-base leading-snug font-semibold text-ink transition duration-200 group-hover:text-accent-hover">
+            {movie.title}
+          </h3>
+          <p className="mt-1 text-sm text-muted">{formatReleaseYear(movie.releaseYear)}</p>
+          <SavedMovieMeta values={meta} className="mt-2" />
+          <p className="mt-3 line-clamp-2 text-sm leading-6 text-muted">
+            {formatOverview(movie.overview)}
+          </p>
+          {watchedAt && (
+            <p className="mt-3 inline-flex w-fit items-center rounded-full border border-line/70 bg-graphite-deep/60 px-3 py-1 text-xs font-medium text-ink">
+              Watched on {formatWatchedDate(watchedAt)}
+            </p>
+          )}
+        </div>
+      </button>
+      <div className="flex flex-wrap gap-2 border-t border-line/70 px-4 py-3">
+        {kind === 'watchlist' && onMarkAsWatched ? (
+          <>
+            <button
+              type="button"
+              onClick={() => onMarkAsWatched(movie)}
+              aria-label={`Mark ${movie.title} as watched`}
+              className={PRIMARY_BUTTON}
+            >
+              Mark as watched
+            </button>
+            <button
+              type="button"
+              onClick={() => onRemove(movie.id)}
+              aria-label={`Remove ${movie.title} from Watchlist`}
+              className={SECONDARY_BUTTON}
+            >
+              Remove from Watchlist
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            onClick={() => onRemove(movie.id)}
+            aria-label={`Remove ${movie.title} from Watched`}
+            className={SECONDARY_BUTTON}
+          >
+            Remove from Watched
+          </button>
+        )}
+      </div>
+    </li>
   );
 }
 
@@ -180,6 +547,12 @@ function formatWatchedDate(watchedAt: string): string {
     month: 'short',
     day: 'numeric',
   });
+}
+
+function navButtonClasses(active: boolean): string {
+  return `inline-flex items-center rounded-full px-4 py-2 text-sm font-semibold whitespace-nowrap transition duration-200 ${FOCUS_RING} ${
+    active ? 'bg-accent text-graphite-deep shadow-glow' : 'text-muted hover:bg-raised hover:text-ink'
+  }`;
 }
 
 export default function App() {
@@ -278,9 +651,7 @@ export default function App() {
     const entries = view === 'watchlist' ? watchlistEntries : watchedEntries;
     const missingIds = [
       ...new Set(
-        entries
-          .filter((entry) => needsMovieMetadata(entry.movie))
-          .map((entry) => entry.movieId),
+        entries.filter((entry) => needsMovieMetadata(entry.movie)).map((entry) => entry.movieId),
       ),
     ].filter((movieId) => !attemptedMetadata.current.has(movieId));
 
@@ -352,543 +723,377 @@ export default function App() {
     setDetailsReloadToken(0);
   }
 
+  function handleSelectView(nextView: View) {
+    if (selectedMovieId !== null) handleCloseMovie();
+    setView(nextView);
+  }
+
   function handleRetryDetails() {
     if (selectedMovieId === null) return;
     setDetailsReloadToken((value) => value + 1);
     setMovieDetailsStatus({ state: 'loading' });
   }
 
-  return (
-    <main className="min-h-screen bg-slate-950 px-4 py-10 text-slate-100 sm:px-6 sm:py-14">
-      <div className="mx-auto max-w-6xl">
-        <p className="text-sm font-semibold tracking-[0.2em] text-amber-300 uppercase">
-          Movie Explorer
-        </p>
-        <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <h1 className="text-3xl font-bold tracking-tight text-white sm:text-5xl">
-              Discover movies
-            </h1>
-            <p className="mt-3 max-w-2xl text-base text-slate-300">
-              Browse popular movies and find something to watch next.
-            </p>
-          </div>
-        </div>
+  const featuredMovie =
+    moviesStatus.state === 'ready'
+      ? (moviesStatus.movies.find((movie) => movie.backdropUrl) ?? moviesStatus.movies[0])
+      : undefined;
 
-        {selectedMovieId === null ? (
-          <>
-            <div className="mt-8 flex flex-wrap gap-3">
+  const showSearch = selectedMovieId === null && view === 'movies';
+
+  return (
+    <div className="min-h-screen bg-graphite text-ink">
+      <header className="sticky top-0 z-40 border-b border-line/70 bg-graphite-deep/85 backdrop-blur-md">
+        <div className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-4 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex items-center gap-3">
+            <span
+              aria-hidden="true"
+              className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent text-graphite-deep shadow-glow"
+            >
+              <FilmIcon className="h-5 w-5" />
+            </span>
+            <span className="text-lg font-bold tracking-tight text-ink">Movie Explorer</span>
+          </div>
+
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center lg:justify-end">
+            <nav
+              aria-label="Main navigation"
+              className="flex items-center gap-1 self-start overflow-x-auto rounded-full border border-line/70 bg-card/60 p-1"
+            >
               <button
                 type="button"
-                onClick={() => setView('movies')}
+                onClick={() => handleSelectView('movies')}
                 aria-pressed={view === 'movies'}
-                className={`rounded-lg px-4 py-2 text-sm font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 ${
-                  view === 'movies'
-                    ? 'bg-amber-300 text-slate-950'
-                    : 'border border-slate-700 bg-slate-900 text-slate-100 hover:border-slate-500 hover:bg-slate-800'
-                }`}
+                className={navButtonClasses(view === 'movies')}
               >
                 Movies
               </button>
               <button
                 type="button"
-                onClick={() => setView('watchlist')}
+                onClick={() => handleSelectView('watchlist')}
                 aria-pressed={view === 'watchlist'}
-                className={`rounded-lg px-4 py-2 text-sm font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 ${
-                  view === 'watchlist'
-                    ? 'bg-amber-300 text-slate-950'
-                    : 'border border-slate-700 bg-slate-900 text-slate-100 hover:border-slate-500 hover:bg-slate-800'
-                }`}
+                className={navButtonClasses(view === 'watchlist')}
               >
                 Watchlist ({watchlistEntries.length})
               </button>
               <button
                 type="button"
-                onClick={() => setView('watched')}
+                onClick={() => handleSelectView('watched')}
                 aria-pressed={view === 'watched'}
-                className={`rounded-lg px-4 py-2 text-sm font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 ${
-                  view === 'watched'
-                    ? 'bg-amber-300 text-slate-950'
-                    : 'border border-slate-700 bg-slate-900 text-slate-100 hover:border-slate-500 hover:bg-slate-800'
-                }`}
+                className={navButtonClasses(view === 'watched')}
               >
                 Watched ({watchedEntries.length})
               </button>
-            </div>
-            {view === 'movies' ? (
-              <>
-                <div role="search" className="mt-8 sm:max-w-md">
-                  <label htmlFor="movie-search" className="block text-sm font-medium text-slate-300">
-                    Search by title
-                  </label>
-                  <input
-                    id="movie-search"
-                    type="search"
-                    value={searchInput}
-                    onChange={(event) => setSearchInput(event.target.value)}
-                    placeholder="e.g. Inception"
-                    className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-900 px-4 py-2.5 text-base text-white placeholder:text-slate-500 focus:border-amber-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
-                  />
-                </div>
+            </nav>
 
-                <section aria-labelledby="movies-heading" className="mt-10">
-              <div className="flex items-center justify-between gap-4">
-                <h2 id="movies-heading" className="text-xl font-semibold text-white">
-                  Movies
-                </h2>
-                {moviesStatus.state === 'ready' && (
-                  <p aria-live="polite" className="text-sm text-slate-400">
-                    {formatMovieCount(moviesStatus.movies.length)}
-                  </p>
-                )}
+            {showSearch && (
+              <div role="search" className="relative w-full sm:max-w-xs">
+                <label htmlFor="movie-search" className="sr-only">
+                  Search by title
+                </label>
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted"
+                >
+                  <circle cx="9" cy="9" r="5.5" />
+                  <path d="M13.5 13.5L17 17" />
+                </svg>
+                <input
+                  id="movie-search"
+                  type="search"
+                  value={searchInput}
+                  onChange={(event) => setSearchInput(event.target.value)}
+                  placeholder="Search movies"
+                  className={`w-full rounded-full border border-line bg-card/80 py-2 pr-4 pl-10 text-sm text-ink placeholder:text-muted/70 focus:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 ${FOCUS_RING}`}
+                />
+              </div>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-7xl px-4 pt-8 pb-16 sm:px-6">
+        {selectedMovieId === null ? (
+          view === 'movies' ? (
+            <>
+              <div>
+                <h1 className="text-2xl font-bold tracking-tight text-ink sm:text-3xl">
+                  Discover movies
+                </h1>
+                <p className="mt-1 text-sm text-muted sm:text-base">
+                  Browse popular movies and find something to watch next.
+                </p>
               </div>
 
-              {moviesStatus.state === 'loading' && (
-                <div
-                  role="status"
-                  aria-live="polite"
-                  className="mt-6 rounded-2xl border border-slate-800 bg-slate-900/70 p-8 text-center"
-                >
-                  <p className="text-lg font-medium text-slate-200">Loading movies…</p>
-                  <p className="mt-2 text-sm text-slate-400">Fetching the latest movie list.</p>
-                </div>
+              {activeSearch === '' && featuredMovie && (
+                <HeroBanner movie={featuredMovie} onOpen={handleOpenMovie} />
               )}
 
-              {moviesStatus.state === 'error' && (
-                <div
-                  role="alert"
-                  className="mt-6 rounded-2xl border border-red-900/60 bg-red-950/40 p-8"
-                >
-                  <p className="text-lg font-semibold text-red-200">Could not load movies</p>
-                  <p className="mt-2 text-sm text-red-100/80">
-                    Something went wrong while loading the movie list.
-                  </p>
-                  <p className="mt-2 text-xs text-red-100/70">Details: {moviesStatus.message}</p>
-                  <button
-                    type="button"
-                    onClick={handleRetry}
-                    className="mt-5 inline-flex items-center rounded-lg bg-amber-300 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-amber-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
-                  >
-                    Try again
-                  </button>
-                </div>
-              )}
-
-              {moviesStatus.state === 'ready' && moviesStatus.movies.length === 0 && (
-                <div className="mt-6 rounded-2xl border border-dashed border-slate-700 bg-slate-900/40 p-10 text-center">
-                  {activeSearch ? (
-                    <>
-                      <p className="text-lg font-medium text-slate-100">
-                        No results for “{activeSearch}”
-                      </p>
-                      <p className="mt-2 text-sm text-slate-400">
-                        No movie title matches your search. Try a different title or clear the search.
-                      </p>
-                    </>
-                  ) : (
-                    <>
-                      <p className="text-lg font-medium text-slate-100">No movies available</p>
-                      <p className="mt-2 text-sm text-slate-400">
-                        There are no movies to show right now. Please check back later.
-                      </p>
-                    </>
-                  )}
-                </div>
-              )}
-
-              {moviesStatus.state === 'ready' && moviesStatus.movies.length > 0 && (
-                <>
-                  <ul className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-                    {moviesStatus.movies.map((movie) => {
-                      const inWatchlist = isInWatchlist(watchlistEntries, movie.id);
-                      const watched = isWatched(watchedEntries, movie.id);
-                      return (
-                        <li
-                          key={movie.id}
-                          className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 shadow-lg shadow-black/20"
-                        >
-                          <button
-                            type="button"
-                            onClick={() => handleOpenMovie(movie.id)}
-                            className="group block w-full text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
-                            aria-label={`View details for ${movie.title}`}
-                          >
-                            <div className="aspect-[2/3] bg-slate-800">
-                              {movie.posterUrl ? (
-                                <img
-                                  src={movie.posterUrl}
-                                  alt={`${movie.title} poster`}
-                                  className="h-full w-full object-cover transition duration-200 group-hover:scale-[1.01]"
-                                  loading="lazy"
-                                />
-                              ) : (
-                                <div className="flex h-full w-full items-center justify-center bg-gradient-to-b from-slate-700 to-slate-900 px-6 text-center">
-                                  <div>
-                                    <p className="text-sm font-semibold tracking-wide text-slate-300 uppercase">
-                                      No poster
-                                    </p>
-                                    <p className="mt-2 text-sm text-slate-400">{movie.title}</p>
-                                  </div>
-                                </div>
-                              )}
-                            </div>
-                            <div className="p-4">
-                              <div className="flex items-start justify-between gap-3">
-                                <h3 className="text-lg font-semibold text-white group-hover:text-amber-200">
-                                  {movie.title}
-                                </h3>
-                                {inWatchlist && (
-                                  <span className="inline-flex shrink-0 rounded-full border border-amber-300/40 bg-amber-300/10 px-2.5 py-1 text-xs font-semibold text-amber-200">
-                                    In Watchlist
-                                  </span>
-                                )}
-                                {watched && (
-                                  <span className="inline-flex shrink-0 rounded-full border border-emerald-300/40 bg-emerald-300/10 px-2.5 py-1 text-xs font-semibold text-emerald-200">
-                                    Watched
-                                  </span>
-                                )}
-                              </div>
-                              <p className="mt-1 text-sm text-slate-400">
-                                {formatReleaseYear(movie.releaseYear)}
-                              </p>
-                              <MovieCardMeta movie={movie} className="mt-2" />
-                            </div>
-                          </button>
-                          <div className="border-t border-slate-800 px-4 py-3">
-                            {watched ? (
-                              <p className="text-sm text-slate-300">Watched</p>
-                            ) : inWatchlist ? (
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveFromWatchlist(movie.id)}
-                                aria-label={`Remove ${movie.title} from Watchlist`}
-                                className="inline-flex items-center rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm font-semibold text-slate-100 transition hover:border-slate-500 hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
-                              >
-                                Remove from Watchlist
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => handleAddToWatchlist(movie)}
-                                aria-label={`Add ${movie.title} to Watchlist`}
-                                className="inline-flex items-center rounded-lg bg-amber-300 px-3 py-2 text-sm font-semibold text-slate-950 transition hover:bg-amber-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
-                              >
-                                Add to Watchlist
-                              </button>
-                            )}
-                          </div>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                  {moviesStatus.totalPages > 1 && (
-                    <nav
-                      aria-label="Movie pages"
-                      className="mt-8 flex flex-wrap items-center justify-center gap-4"
+              <section aria-labelledby="movies-heading" className="mt-12">
+                <div className="flex flex-wrap items-end justify-between gap-3">
+                  <div>
+                    <h2 id="movies-heading" className="text-xl font-semibold tracking-tight text-ink">
+                      Movies
+                    </h2>
+                    <p className="mt-1 text-sm text-muted">
+                      {activeSearch ? `Results for “${activeSearch}”` : 'Popular right now'}
+                    </p>
+                  </div>
+                  {moviesStatus.state === 'ready' && (
+                    <p
+                      aria-live="polite"
+                      className="rounded-full border border-line bg-card/60 px-3 py-1 text-xs font-medium text-muted"
                     >
-                      <button
-                        type="button"
-                        onClick={() => handlePageChange(moviePage - 1)}
-                        disabled={moviePage <= 1}
-                        className="inline-flex items-center rounded-lg border border-slate-700 bg-slate-900 px-4 py-2 text-sm font-semibold text-slate-100 transition hover:border-slate-500 hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        Previous page
-                      </button>
-                      <p aria-live="polite" className="text-sm text-slate-300">
-                        Page {moviePage} of {moviesStatus.totalPages}
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => handlePageChange(moviePage + 1)}
-                        disabled={moviePage >= moviesStatus.totalPages}
-                        className="inline-flex items-center rounded-lg border border-slate-700 bg-slate-900 px-4 py-2 text-sm font-semibold text-slate-100 transition hover:border-slate-500 hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        Next page
-                      </button>
-                    </nav>
+                      {formatMovieCount(moviesStatus.movies.length)}
+                    </p>
                   )}
-                </>
-              )}
-                </section>
-              </>
-            ) : view === 'watchlist' ? (
-              <section aria-labelledby="watchlist-heading" className="mt-10">
-                <div className="flex items-center justify-between gap-4">
-                  <h2 id="watchlist-heading" className="text-xl font-semibold text-white">
+                </div>
+
+                {moviesStatus.state === 'loading' && (
+                  <>
+                    <div
+                      role="status"
+                      aria-live="polite"
+                      className="mt-6 flex items-center gap-3 rounded-xl border border-line/70 bg-card/60 px-5 py-4"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="h-5 w-5 animate-spin rounded-full border-2 border-line border-t-accent"
+                      />
+                      <div>
+                        <p className="text-base font-medium text-ink">Loading movies…</p>
+                        <p className="text-sm text-muted">Fetching the latest movie list.</p>
+                      </div>
+                    </div>
+                    <div
+                      aria-hidden="true"
+                      className="mt-6 grid gap-5 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4"
+                    >
+                      {Array.from({ length: 8 }).map((_, index) => (
+                        <MovieCardSkeleton key={index} />
+                      ))}
+                    </div>
+                  </>
+                )}
+
+                {moviesStatus.state === 'error' && (
+                  <div
+                    role="alert"
+                    className="mt-6 rounded-xl border border-red-500/30 bg-red-500/5 p-6 sm:p-8"
+                  >
+                    <p className="text-lg font-semibold text-red-200">Could not load movies</p>
+                    <p className="mt-2 text-sm text-red-100/80">
+                      Something went wrong while loading the movie list.
+                    </p>
+                    <p className="mt-2 text-xs text-red-100/70">Details: {moviesStatus.message}</p>
+                    <button type="button" onClick={handleRetry} className={`${PRIMARY_BUTTON} mt-5`}>
+                      Try again
+                    </button>
+                  </div>
+                )}
+
+                {moviesStatus.state === 'ready' && moviesStatus.movies.length === 0 && (
+                  <EmptyState
+                    kind="movies"
+                    title={activeSearch ? `No results for “${activeSearch}”` : 'No movies available'}
+                    description={
+                      activeSearch
+                        ? 'No movie title matches your search. Try a different title or clear the search.'
+                        : 'There are no movies to show right now. Please check back later.'
+                    }
+                  />
+                )}
+
+                {moviesStatus.state === 'ready' && moviesStatus.movies.length > 0 && (
+                  <>
+                    <ul className="mt-6 grid gap-5 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
+                      {moviesStatus.movies.map((movie) => (
+                        <MovieGridCard
+                          key={movie.id}
+                          movie={movie}
+                          inWatchlist={isInWatchlist(watchlistEntries, movie.id)}
+                          watched={isWatched(watchedEntries, movie.id)}
+                          onOpen={handleOpenMovie}
+                          onAddToWatchlist={handleAddToWatchlist}
+                          onRemoveFromWatchlist={handleRemoveFromWatchlist}
+                        />
+                      ))}
+                    </ul>
+                    {moviesStatus.totalPages > 1 && (
+                      <nav
+                        aria-label="Movie pages"
+                        className="mt-10 flex flex-wrap items-center justify-center gap-3"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handlePageChange(moviePage - 1)}
+                          disabled={moviePage <= 1}
+                          className={SECONDARY_BUTTON}
+                        >
+                          Previous page
+                        </button>
+                        <p
+                          aria-live="polite"
+                          className="rounded-full border border-line bg-card/60 px-4 py-2 text-sm text-muted"
+                        >
+                          Page {moviePage} of {moviesStatus.totalPages}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => handlePageChange(moviePage + 1)}
+                          disabled={moviePage >= moviesStatus.totalPages}
+                          className={SECONDARY_BUTTON}
+                        >
+                          Next page
+                        </button>
+                      </nav>
+                    )}
+                  </>
+                )}
+              </section>
+            </>
+          ) : view === 'watchlist' ? (
+            <section aria-labelledby="watchlist-heading">
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <h2
+                    id="watchlist-heading"
+                    className="text-xl font-semibold tracking-tight text-ink sm:text-2xl"
+                  >
                     Watchlist
                   </h2>
-                  <p aria-live="polite" className="text-sm text-slate-400">
-                    {formatMovieCount(watchlistEntries.length)}
-                  </p>
+                  <p className="mt-1 text-sm text-muted">Movies you plan to watch next.</p>
                 </div>
+                <p
+                  aria-live="polite"
+                  className="rounded-full border border-line bg-card/60 px-3 py-1 text-xs font-medium text-muted"
+                >
+                  {formatMovieCount(watchlistEntries.length)}
+                </p>
+              </div>
 
-                {watchlistEntries.length === 0 ? (
-                  <div className="mt-6 rounded-2xl border border-dashed border-slate-700 bg-slate-900/40 p-10 text-center">
-                    <p className="text-lg font-medium text-slate-100">Your Watchlist is empty</p>
-                    <p className="mt-2 text-sm text-slate-400">
-                      Add movies you want to watch so you can find them here later.
-                    </p>
-                  </div>
-                ) : (
-                  <ul className="mt-6 grid gap-6 xl:grid-cols-2">
-                    {watchlistEntries.map((entry) => {
-                      const genres = formatGenres(entry.movie.genres);
-                      const runtime = formatRuntime(entry.movie.runtime);
-                      const meta = [formatRating(entry.movie.rating), genres, runtime].filter(
-                        (value): value is string => Boolean(value),
-                      );
-
-                      return (
-                        <li
-                          key={entry.movieId}
-                          className="group flex flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/90 shadow-lg shadow-black/20 transition duration-200 hover:-translate-y-0.5 hover:border-slate-700 hover:shadow-xl hover:shadow-black/30"
-                        >
-                          <button
-                            type="button"
-                            onClick={() => handleOpenMovie(entry.movie.id)}
-                            className="flex flex-1 flex-col text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 sm:flex-row"
-                            aria-label={`View details for ${entry.movie.title}`}
-                          >
-                            <div className="w-full shrink-0 bg-slate-800 sm:w-40 md:w-44">
-                              <div className="aspect-[2/3] h-full">
-                                {entry.movie.posterUrl ? (
-                                  <img
-                                    src={entry.movie.posterUrl}
-                                    alt={`${entry.movie.title} poster`}
-                                    className="h-full w-full object-cover transition duration-300 group-hover:brightness-105"
-                                    loading="lazy"
-                                  />
-                                ) : (
-                                  <div className="flex h-full min-h-[220px] w-full items-center justify-center bg-gradient-to-b from-slate-700 to-slate-900 px-6 text-center">
-                                    <div>
-                                      <p className="text-sm font-semibold tracking-wide text-slate-300 uppercase">
-                                        No poster
-                                      </p>
-                                      <p className="mt-2 text-sm text-slate-400">{entry.movie.title}</p>
-                                    </div>
-                                  </div>
-                                )}
-                              </div>
-                            </div>
-
-                            <div className="flex min-w-0 flex-1 flex-col p-5">
-                              <div className="flex items-start justify-between gap-3">
-                                <div className="min-w-0">
-                                  <h3 className="text-xl font-semibold leading-tight text-white transition group-hover:text-amber-200">
-                                    {entry.movie.title}
-                                  </h3>
-                                  <p className="mt-1 text-sm text-slate-400">
-                                    {formatReleaseYear(entry.movie.releaseYear)}
-                                  </p>
-                                </div>
-                                <span className="inline-flex shrink-0 rounded-full border border-amber-300/40 bg-amber-300/10 px-2.5 py-1 text-xs font-semibold text-amber-200">
-                                  In Watchlist
-                                </span>
-                              </div>
-
-                              {meta.length > 0 && (
-                                <p className="mt-3 text-sm text-slate-300">
-                                  {meta.map((value, index) => (
-                                    <span key={`${value}-${index}`}>
-                                      {index > 0 && <span className="mx-2 text-slate-500">•</span>}
-                                      <span className={index === 0 ? 'font-medium text-amber-100' : undefined}>
-                                        {value}
-                                      </span>
-                                    </span>
-                                  ))}
-                                </p>
-                              )}
-
-                              <p className="mt-4 line-clamp-3 text-sm leading-6 text-slate-300">
-                                {formatOverview(entry.movie.overview)}
-                              </p>
-                            </div>
-                          </button>
-
-                          <div className="flex flex-wrap gap-3 border-t border-slate-800 bg-slate-950/40 px-5 py-4">
-                            <button
-                              type="button"
-                              onClick={() => handleMarkAsWatched(entry.movie)}
-                              aria-label={`Mark ${entry.movie.title} as watched`}
-                              className="inline-flex items-center rounded-lg bg-amber-300 px-3.5 py-2 text-sm font-semibold text-slate-950 transition hover:bg-amber-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
-                            >
-                              Mark as watched
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveFromWatchlist(entry.movieId)}
-                              aria-label={`Remove ${entry.movie.title} from Watchlist`}
-                              className="inline-flex items-center rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm font-semibold text-slate-100 transition hover:border-slate-500 hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
-                            >
-                              Remove from Watchlist
-                            </button>
-                          </div>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </section>
-            ) : (
-              <section aria-labelledby="watched-heading" className="mt-10">
-                <div className="flex items-center justify-between gap-4">
-                  <h2 id="watched-heading" className="text-xl font-semibold text-white">
+              {watchlistEntries.length === 0 ? (
+                <EmptyState
+                  kind="watchlist"
+                  title="Your Watchlist is empty"
+                  description="Add movies you want to watch so you can find them here later."
+                />
+              ) : (
+                <ul className="mt-6 grid gap-5 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
+                  {watchlistEntries.map((entry) => (
+                    <SavedMovieCard
+                      key={entry.movieId}
+                      movie={entry.movie}
+                      kind="watchlist"
+                      onOpen={handleOpenMovie}
+                      onMarkAsWatched={handleMarkAsWatched}
+                      onRemove={handleRemoveFromWatchlist}
+                    />
+                  ))}
+                </ul>
+              )}
+            </section>
+          ) : (
+            <section aria-labelledby="watched-heading">
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <h2
+                    id="watched-heading"
+                    className="text-xl font-semibold tracking-tight text-ink sm:text-2xl"
+                  >
                     Watched
                   </h2>
-                  <p aria-live="polite" className="text-sm text-slate-400">
-                    {formatMovieCount(watchedEntries.length)}
-                  </p>
+                  <p className="mt-1 text-sm text-muted">Movies you have already seen.</p>
                 </div>
+                <p
+                  aria-live="polite"
+                  className="rounded-full border border-line bg-card/60 px-3 py-1 text-xs font-medium text-muted"
+                >
+                  {formatMovieCount(watchedEntries.length)}
+                </p>
+              </div>
 
-                {watchedEntries.length === 0 ? (
-                  <div className="mt-6 rounded-2xl border border-dashed border-slate-700 bg-slate-900/40 p-10 text-center">
-                    <p className="text-lg font-medium text-slate-100">No watched movies yet</p>
-                    <p className="mt-2 text-sm text-slate-400">
-                      Movies you mark as watched will appear here.
-                    </p>
-                  </div>
-                ) : (
-                  <ul className="mt-6 grid gap-6 xl:grid-cols-2">
-                    {watchedEntries.map((entry) => {
-                      const genres = formatGenres(entry.movie.genres);
-                      const runtime = formatRuntime(entry.movie.runtime);
-                      const meta = [formatRating(entry.movie.rating), genres, runtime].filter(
-                        (value): value is string => Boolean(value),
-                      );
-
-                      return (
-                        <li
-                          key={entry.movieId}
-                          className="group flex flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/90 shadow-lg shadow-black/20 transition duration-200 hover:-translate-y-0.5 hover:border-slate-700 hover:shadow-xl hover:shadow-black/30"
-                        >
-                          <button
-                            type="button"
-                            onClick={() => handleOpenMovie(entry.movie.id)}
-                            className="flex flex-1 flex-col text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300 sm:flex-row"
-                            aria-label={`View details for ${entry.movie.title}`}
-                          >
-                            <div className="w-full shrink-0 bg-slate-800 sm:w-40 md:w-44">
-                              <div className="aspect-[2/3] h-full">
-                                {entry.movie.posterUrl ? (
-                                  <img
-                                    src={entry.movie.posterUrl}
-                                    alt={`${entry.movie.title} poster`}
-                                    className="h-full w-full object-cover transition duration-300 group-hover:brightness-105"
-                                    loading="lazy"
-                                  />
-                                ) : (
-                                  <div className="flex h-full min-h-[220px] w-full items-center justify-center bg-gradient-to-b from-slate-700 to-slate-900 px-6 text-center">
-                                    <div>
-                                      <p className="text-sm font-semibold tracking-wide text-slate-300 uppercase">
-                                        No poster
-                                      </p>
-                                      <p className="mt-2 text-sm text-slate-400">{entry.movie.title}</p>
-                                    </div>
-                                  </div>
-                                )}
-                              </div>
-                            </div>
-
-                            <div className="flex min-w-0 flex-1 flex-col p-5">
-                              <div className="flex items-start justify-between gap-3">
-                                <div className="min-w-0">
-                                  <h3 className="text-xl font-semibold leading-tight text-white transition group-hover:text-amber-200">
-                                    {entry.movie.title}
-                                  </h3>
-                                  <p className="mt-1 text-sm text-slate-400">
-                                    {formatReleaseYear(entry.movie.releaseYear)}
-                                  </p>
-                                </div>
-                                <span className="inline-flex shrink-0 rounded-full border border-emerald-300/40 bg-emerald-300/10 px-2.5 py-1 text-xs font-semibold text-emerald-200">
-                                  Watched
-                                </span>
-                              </div>
-
-                              {meta.length > 0 && (
-                                <p className="mt-3 text-sm text-slate-300">
-                                  {meta.map((value, index) => (
-                                    <span key={`${value}-${index}`}>
-                                      {index > 0 && <span className="mx-2 text-slate-500">•</span>}
-                                      <span className={index === 0 ? 'font-medium text-amber-100' : undefined}>
-                                        {value}
-                                      </span>
-                                    </span>
-                                  ))}
-                                </p>
-                              )}
-
-                              <p className="mt-4 line-clamp-3 text-sm leading-6 text-slate-300">
-                                {formatOverview(entry.movie.overview)}
-                              </p>
-
-                              <p className="mt-4 inline-flex w-fit items-center rounded-full bg-slate-800 px-3 py-1 text-xs font-medium text-slate-200">
-                                Watched on {formatWatchedDate(entry.watchedAt)}
-                              </p>
-                            </div>
-                          </button>
-
-                          <div className="border-t border-slate-800 bg-slate-950/40 px-5 py-4">
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveFromWatched(entry.movieId)}
-                              aria-label={`Remove ${entry.movie.title} from Watched`}
-                              className="inline-flex items-center rounded-lg border border-slate-700 bg-slate-950 px-3.5 py-2 text-sm font-semibold text-slate-100 transition hover:border-slate-500 hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
-                            >
-                              Remove from Watched
-                            </button>
-                          </div>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </section>
-            )}
-          </>
+              {watchedEntries.length === 0 ? (
+                <EmptyState
+                  kind="watched"
+                  title="No watched movies yet"
+                  description="Movies you mark as watched will appear here."
+                />
+              ) : (
+                <ul className="mt-6 grid gap-5 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
+                  {watchedEntries.map((entry) => (
+                    <SavedMovieCard
+                      key={entry.movieId}
+                      movie={entry.movie}
+                      kind="watched"
+                      watchedAt={entry.watchedAt}
+                      onOpen={handleOpenMovie}
+                      onRemove={handleRemoveFromWatched}
+                    />
+                  ))}
+                </ul>
+              )}
+            </section>
+          )
         ) : (
-          <section aria-labelledby="movie-details-heading" className="mt-10">
-            <button
-              type="button"
-              onClick={handleCloseMovie}
-              className="inline-flex items-center rounded-lg border border-slate-700 bg-slate-900 px-4 py-2 text-sm font-semibold text-slate-100 transition hover:border-slate-500 hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
-            >
+          <section aria-labelledby="movie-details-heading">
+            <button type="button" onClick={handleCloseMovie} className={SECONDARY_BUTTON}>
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="h-4 w-4"
+              >
+                <path d="M15 10H5M9 6l-4 4 4 4" />
+              </svg>
               Back to movies
             </button>
 
             {movieDetailsStatus.state === 'loading' && (
-              <div
-                role="status"
-                aria-live="polite"
-                className="mt-6 rounded-2xl border border-slate-800 bg-slate-900/70 p-8 text-center"
-              >
-                <p className="text-lg font-medium text-slate-200">Loading movie details…</p>
-                <p className="mt-2 text-sm text-slate-400">Fetching the selected movie.</p>
+              <div role="status" aria-live="polite" className="mt-6 rounded-2xl border border-line/70 bg-card p-6 shadow-card sm:p-8">
+                <div className="flex items-center gap-3">
+                  <span
+                    aria-hidden="true"
+                    className="h-5 w-5 animate-spin rounded-full border-2 border-line border-t-accent"
+                  />
+                  <div>
+                    <p className="text-lg font-medium text-ink">Loading movie details…</p>
+                    <p className="mt-1 text-sm text-muted">Fetching the selected movie.</p>
+                  </div>
+                </div>
+                <div aria-hidden="true" className="mt-6 grid gap-6 md:grid-cols-[220px_1fr]">
+                  <div className="aspect-[2/3] w-40 animate-pulse rounded-xl bg-raised sm:w-48 md:w-full" />
+                  <div className="space-y-4">
+                    <div className="h-4 w-24 animate-pulse rounded bg-raised" />
+                    <div className="h-8 w-2/3 animate-pulse rounded bg-raised" />
+                    <div className="h-4 w-1/2 animate-pulse rounded bg-raised" />
+                    <div className="h-24 w-full animate-pulse rounded bg-raised" />
+                  </div>
+                </div>
               </div>
             )}
 
             {movieDetailsStatus.state === 'error' && (
-              <div
-                role="alert"
-                className="mt-6 rounded-2xl border border-red-900/60 bg-red-950/40 p-8"
-              >
+              <div role="alert" className="mt-6 rounded-2xl border border-red-500/30 bg-red-500/5 p-6 sm:p-8">
                 <p className="text-lg font-semibold text-red-200">Could not load movie details</p>
                 <p className="mt-2 text-sm text-red-100/80">
                   Something went wrong while loading this movie.
                 </p>
                 <p className="mt-2 text-xs text-red-100/70">Details: {movieDetailsStatus.message}</p>
                 <div className="mt-5 flex flex-wrap gap-3">
-                  <button
-                    type="button"
-                    onClick={handleRetryDetails}
-                    className="inline-flex items-center rounded-lg bg-amber-300 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-amber-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
-                  >
+                  <button type="button" onClick={handleRetryDetails} className={PRIMARY_BUTTON}>
                     Try again
                   </button>
-                  <button
-                    type="button"
-                    onClick={handleCloseMovie}
-                    className="inline-flex items-center rounded-lg border border-slate-700 bg-slate-900 px-4 py-2 text-sm font-semibold text-slate-100 transition hover:border-slate-500 hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
-                  >
+                  <button type="button" onClick={handleCloseMovie} className={SECONDARY_BUTTON}>
                     Back to movies
                   </button>
                 </div>
@@ -896,131 +1101,128 @@ export default function App() {
             )}
 
             {movieDetailsStatus.state === 'ready' && (
-              <article className="mt-6 overflow-hidden rounded-2xl border border-slate-800 bg-slate-900 shadow-lg shadow-black/20">
-                {movieDetailsStatus.movie.backdropUrl && (
-                  <img
-                    src={movieDetailsStatus.movie.backdropUrl}
-                    alt={`${movieDetailsStatus.movie.title} backdrop`}
-                    className="h-40 w-full object-cover sm:h-56"
-                    loading="lazy"
+              <article className="mt-6 overflow-hidden rounded-2xl border border-line/70 bg-card shadow-card">
+                <div className="relative h-48 w-full sm:h-72 lg:h-80">
+                  {movieDetailsStatus.movie.backdropUrl ? (
+                    <img
+                      src={movieDetailsStatus.movie.backdropUrl}
+                      alt={`${movieDetailsStatus.movie.title} backdrop`}
+                      loading="lazy"
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <div className="h-full w-full bg-gradient-to-br from-raised via-card to-graphite-deep" />
+                  )}
+                  <div
+                    aria-hidden="true"
+                    className="absolute inset-0 bg-gradient-to-t from-card via-card/70 to-card/10"
                   />
-                )}
-                <div className="grid gap-0 md:grid-cols-[280px_1fr] lg:grid-cols-[340px_1fr]">
-                  <div className="bg-slate-800">
-                    <div className="aspect-[2/3] md:h-full">
-                      {movieDetailsStatus.movie.posterUrl ? (
-                        <img
-                          src={movieDetailsStatus.movie.posterUrl}
-                          alt={`${movieDetailsStatus.movie.title} poster`}
-                          className="h-full w-full object-cover"
-                          loading="lazy"
-                        />
-                      ) : (
-                        <div className="flex h-full min-h-[320px] w-full items-center justify-center bg-gradient-to-b from-slate-700 to-slate-900 px-6 text-center">
-                          <div>
-                            <p className="text-sm font-semibold tracking-wide text-slate-300 uppercase">
-                              No poster
-                            </p>
-                            <p className="mt-2 text-sm text-slate-400">{movieDetailsStatus.movie.title}</p>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  </div>
+                  <div
+                    aria-hidden="true"
+                    className="absolute inset-0 bg-gradient-to-r from-card/80 via-transparent to-transparent"
+                  />
+                </div>
 
-                  <div className="p-6 sm:p-8">
-                    <p className="text-sm font-semibold tracking-[0.15em] text-amber-300 uppercase">
-                      Movie details
-                    </p>
-                    <h2
-                      id="movie-details-heading"
-                      className="mt-3 text-3xl font-bold tracking-tight text-white sm:text-4xl"
-                    >
-                      {movieDetailsStatus.movie.title}
-                    </h2>
-
-                    {movieDetailsStatus.movie.genres &&
-                      movieDetailsStatus.movie.genres.length > 0 && (
-                        <p className="mt-2 text-sm text-slate-400">
-                          {movieDetailsStatus.movie.genres.join(' · ')}
-                        </p>
-                      )}
-
-                    <div className="mt-4 flex flex-wrap items-center gap-3">
-                      {isWatched(watchedEntries, movieDetailsStatus.movie.id) ? (
-                        <span className="inline-flex rounded-full border border-emerald-300/40 bg-emerald-300/10 px-3 py-1 text-sm font-semibold text-emerald-200">
-                          Watched
-                        </span>
-                      ) : isInWatchlist(watchlistEntries, movieDetailsStatus.movie.id) ? (
-                        <>
-                          <span className="inline-flex rounded-full border border-amber-300/40 bg-amber-300/10 px-3 py-1 text-sm font-semibold text-amber-200">
-                            In Watchlist
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => handleMarkAsWatched(movieDetailsStatus.movie)}
-                            className="inline-flex items-center rounded-lg bg-amber-300 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-amber-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
-                          >
-                            Mark as watched
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveFromWatchlist(movieDetailsStatus.movie.id)}
-                            className="inline-flex items-center rounded-lg border border-slate-700 bg-slate-950 px-4 py-2 text-sm font-semibold text-slate-100 transition hover:border-slate-500 hover:bg-slate-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
-                          >
-                            Remove from Watchlist
-                          </button>
-                        </>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => handleAddToWatchlist(movieDetailsStatus.movie)}
-                          className="inline-flex items-center rounded-lg bg-amber-300 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-amber-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-300"
-                        >
-                          Add to Watchlist
-                        </button>
-                      )}
+                <div className="relative z-10 -mt-20 px-5 pb-8 sm:-mt-28 sm:px-8 lg:-mt-32">
+                  <div className="grid gap-6 md:grid-cols-[220px_1fr] lg:grid-cols-[260px_1fr] lg:gap-10">
+                    <div className="mx-auto w-40 sm:w-48 md:mx-0 md:w-full">
+                      <PosterFrame
+                        movie={movieDetailsStatus.movie}
+                        zoomOnHover={false}
+                        className="aspect-[2/3] rounded-xl border border-line/70 shadow-card"
+                      />
                     </div>
 
-                    <dl className="mt-6 grid gap-4 sm:grid-cols-2">
-                      <div>
-                        <dt className="text-sm font-medium text-slate-400">Release year</dt>
-                        <dd className="mt-1 text-base text-slate-100">
-                          {formatReleaseYear(movieDetailsStatus.movie.releaseYear)}
-                        </dd>
-                      </div>
-                      <div>
-                        <dt className="text-sm font-medium text-slate-400">Rating</dt>
-                        <dd className="mt-1 text-base text-slate-100">
-                          {formatRating(movieDetailsStatus.movie.rating)}
-                        </dd>
-                      </div>
-                      {formatRuntime(movieDetailsStatus.movie.runtime) && (
-                        <div>
-                          <dt className="text-sm font-medium text-slate-400">Runtime</dt>
-                          <dd className="mt-1 text-base text-slate-100">
-                            {formatRuntime(movieDetailsStatus.movie.runtime)}
-                          </dd>
-                        </div>
-                      )}
-                      <div className="sm:col-span-2">
-                        <dt className="text-sm font-medium text-slate-400">Director</dt>
-                        <dd className="mt-1 text-base text-slate-100">
-                          {formatDirector(movieDetailsStatus.movie.director)}
-                        </dd>
-                      </div>
-                    </dl>
-
-                    <div className="mt-8">
-                      <h3 className="text-sm font-medium text-slate-400">Cast</h3>
-                      <CastList cast={movieDetailsStatus.movie.cast} />
-                    </div>
-
-                    <div className="mt-8">
-                      <h3 className="text-sm font-medium text-slate-400">Overview</h3>
-                      <p className="mt-2 max-w-3xl text-base leading-7 text-slate-200">
-                        {formatOverview(movieDetailsStatus.movie.overview)}
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold tracking-[0.25em] text-accent uppercase">
+                        Movie details
                       </p>
+                      <h2
+                        id="movie-details-heading"
+                        className="mt-2 text-3xl font-bold tracking-tight text-ink sm:text-4xl"
+                      >
+                        {movieDetailsStatus.movie.title}
+                      </h2>
+
+                      {movieDetailsStatus.movie.genres &&
+                        movieDetailsStatus.movie.genres.length > 0 && (
+                          <p className="mt-2 text-sm text-muted">
+                            {movieDetailsStatus.movie.genres.join(' · ')}
+                          </p>
+                        )}
+
+                      <div className="mt-4 flex flex-wrap items-center gap-2 text-sm">
+                        <span className="inline-flex items-center rounded-md border border-line/70 bg-graphite-deep/70 px-2.5 py-1 font-medium text-ink">
+                          {formatReleaseYear(movieDetailsStatus.movie.releaseYear)}
+                        </span>
+                        <span className="inline-flex items-center rounded-md border border-accent/40 bg-accent/10 px-2.5 py-1 font-semibold text-accent">
+                          {formatRating(movieDetailsStatus.movie.rating)}
+                        </span>
+                        {formatRuntime(movieDetailsStatus.movie.runtime) && (
+                          <span className="inline-flex items-center rounded-md border border-line/70 bg-graphite-deep/70 px-2.5 py-1 font-medium text-ink">
+                            {formatRuntime(movieDetailsStatus.movie.runtime)}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="mt-5 flex flex-wrap items-center gap-3">
+                        {isWatched(watchedEntries, movieDetailsStatus.movie.id) ? (
+                          <span className={NEUTRAL_BADGE}>Watched</span>
+                        ) : isInWatchlist(watchlistEntries, movieDetailsStatus.movie.id) ? (
+                          <>
+                            <span className={ACCENT_BADGE}>In Watchlist</span>
+                            <button
+                              type="button"
+                              onClick={() => handleMarkAsWatched(movieDetailsStatus.movie)}
+                              className={PRIMARY_BUTTON}
+                            >
+                              Mark as watched
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleRemoveFromWatchlist(movieDetailsStatus.movie.id)
+                              }
+                              className={SECONDARY_BUTTON}
+                            >
+                              Remove from Watchlist
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleAddToWatchlist(movieDetailsStatus.movie)}
+                            className={PRIMARY_BUTTON}
+                          >
+                            Add to Watchlist
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="mt-8">
+                        <h3 className="text-xs font-semibold tracking-[0.2em] text-muted uppercase">
+                          Director
+                        </h3>
+                        <p className="mt-2 text-base font-medium text-ink">
+                          {formatDirector(movieDetailsStatus.movie.director)}
+                        </p>
+                      </div>
+
+                      <div className="mt-8">
+                        <h3 className="text-xs font-semibold tracking-[0.2em] text-muted uppercase">
+                          Cast
+                        </h3>
+                        <CastList cast={movieDetailsStatus.movie.cast} />
+                      </div>
+
+                      <div className="mt-8">
+                        <h3 className="text-xs font-semibold tracking-[0.2em] text-muted uppercase">
+                          Overview
+                        </h3>
+                        <p className="mt-2 max-w-3xl text-base leading-7 text-ink/85">
+                          {formatOverview(movieDetailsStatus.movie.overview)}
+                        </p>
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -1028,7 +1230,7 @@ export default function App() {
             )}
           </section>
         )}
-      </div>
-    </main>
+      </main>
+    </div>
   );
 }
