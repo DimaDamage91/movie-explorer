@@ -7,6 +7,10 @@ export interface Movie {
   backdropUrl?: string | null;
   overview: string;
   rating: number | null;
+  // TMDB popularity score, used by the frontend to sort search results.
+  popularity?: number;
+  // Full release date (YYYY-MM-DD), used by the frontend to sort newest first.
+  releaseDate?: string | null;
   // List responses map TMDB genre ids to names; details responses include them directly.
   genres?: string[];
   // Runtime in whole minutes, from the movie details endpoint.

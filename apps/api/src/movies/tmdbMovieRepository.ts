@@ -74,6 +74,18 @@ function parseReleaseYear(value: unknown): number | null {
   return match ? Number(match[1]) : null;
 }
 
+function parseReleaseDate(value: unknown): string | null {
+  const text = asNonEmptyString(value);
+  if (text === null) return null;
+
+  const match = /^(\d{4}-\d{2}-\d{2})/.exec(text);
+  return match ? match[1] : null;
+}
+
+function parsePopularity(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
 function parseRating(value: unknown): number | null {
   // TMDB uses 0 for "no rating"; the UI treats that as "Not rated".
   if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return null;
@@ -191,6 +203,12 @@ function mapMovie(
     overview: asNonEmptyString(item.overview) ?? '',
     rating: parseRating(item.vote_average),
   };
+
+  const releaseDate = parseReleaseDate(item.release_date);
+  if (releaseDate !== null) movie.releaseDate = releaseDate;
+
+  const popularity = parsePopularity(item.popularity);
+  if (popularity !== null) movie.popularity = popularity;
 
   const genres = mapGenres(item.genres) ?? mapGenreIds(item.genre_ids, genreNames ?? new Map());
   if (genres !== undefined) movie.genres = genres;

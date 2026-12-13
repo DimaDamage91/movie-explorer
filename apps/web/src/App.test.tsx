@@ -58,7 +58,8 @@ describe('App', () => {
 
     expect(await screen.findByRole('heading', { name: 'The Matrix' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Mystery Movie' })).toBeInTheDocument();
-    expect(screen.getByText('1999')).toBeInTheDocument();
+    // The year filter also lists 1999, so more than one match is expected.
+    expect(screen.getAllByText('1999').length).toBeGreaterThan(0);
     expect(screen.getByText('Unknown')).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'The Matrix poster' })).toHaveAttribute(
       'src',
@@ -740,5 +741,165 @@ describe('App Watched', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Movies' }));
     expect(screen.getAllByText('Watched').length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: 'Add The Matrix to Watchlist' })).not.toBeInTheDocument();
+  });
+
+  it('shows the Watched badge only once on a watched movie card', async () => {
+    window.localStorage.setItem(
+      'movie-explorer.watched',
+      JSON.stringify([
+        { movieId: 1, watchedAt: '2026-12-10T12:00:00.000Z', movie: movies[0] },
+      ]),
+    );
+    mockMoviesFetch(jsonResponse({ movies }));
+
+    render(<App />);
+
+    await screen.findByRole('heading', { name: 'The Matrix' });
+
+    // The card badge is the only "Watched" indicator; the bottom footer is gone.
+    expect(screen.getAllByText('Watched')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Add The Matrix to Watchlist' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add Mystery Movie to Watchlist' })).toBeInTheDocument();
+  });
+});
+
+describe('App filters and sorting', () => {
+  const catalog = [
+    {
+      id: 11,
+      title: 'Alpha Action',
+      releaseYear: 2008,
+      posterUrl: null,
+      overview: 'Action from 2008.',
+      rating: 8.5,
+      popularity: 100,
+      releaseDate: '2008-07-16',
+      genres: ['Action'],
+    },
+    {
+      id: 12,
+      title: 'Beta Drama',
+      releaseYear: 2022,
+      posterUrl: null,
+      overview: 'Drama from 2022.',
+      rating: 7.2,
+      popularity: 200,
+      releaseDate: '2022-03-24',
+      genres: ['Drama'],
+    },
+    {
+      id: 13,
+      title: 'Gamma Action',
+      releaseYear: 2022,
+      posterUrl: null,
+      overview: 'Action and Drama from 2022.',
+      rating: 6.5,
+      popularity: 300,
+      releaseDate: '2022-01-01',
+      genres: ['Action', 'Drama'],
+    },
+    {
+      id: 14,
+      title: 'Delta Comedy',
+      releaseYear: 1999,
+      posterUrl: null,
+      overview: 'A comedy with no rating.',
+      rating: null,
+      popularity: 50,
+      releaseDate: null,
+      genres: ['Comedy'],
+    },
+  ];
+
+  function visibleMovieTitles(): (string | null)[] {
+    return screen
+      .getAllByRole('heading', { level: 3 })
+      .map((heading) => heading.textContent);
+  }
+
+  async function renderCatalog() {
+    mockMoviesFetch(jsonResponse({ movies: catalog }));
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Alpha Action' });
+  }
+
+  it('combines year, genre and rating filters and clears them', async () => {
+    await renderCatalog();
+
+    fireEvent.change(screen.getByLabelText('Year'), { target: { value: '2022' } });
+    expect(visibleMovieTitles()).toEqual(['Gamma Action', 'Beta Drama']);
+    expect(screen.getByText('2 movies')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Genre'), { target: { value: 'Action' } });
+    expect(visibleMovieTitles()).toEqual(['Gamma Action']);
+
+    // Gamma Action is rated 6.5, so a 7.0+ minimum hides it.
+    fireEvent.change(screen.getByLabelText('Rating'), { target: { value: '7' } });
+    expect(await screen.findByText('No movies match your filters')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Filters' }));
+
+    expect(visibleMovieTitles()).toEqual([
+      'Gamma Action',
+      'Beta Drama',
+      'Alpha Action',
+      'Delta Comedy',
+    ]);
+    expect(screen.getByLabelText('Year')).toHaveValue('all');
+    expect(screen.getByLabelText('Genre')).toHaveValue('all');
+    expect(screen.getByLabelText('Rating')).toHaveValue('all');
+    expect(screen.getByLabelText('Sort by')).toHaveValue('popularity');
+  });
+
+  it('sorts by popularity, rating, release date and title', async () => {
+    await renderCatalog();
+
+    expect(visibleMovieTitles()).toEqual([
+      'Gamma Action',
+      'Beta Drama',
+      'Alpha Action',
+      'Delta Comedy',
+    ]);
+
+    fireEvent.change(screen.getByLabelText('Sort by'), { target: { value: 'rating' } });
+    expect(visibleMovieTitles()).toEqual([
+      'Alpha Action',
+      'Beta Drama',
+      'Gamma Action',
+      'Delta Comedy',
+    ]);
+
+    fireEvent.change(screen.getByLabelText('Sort by'), { target: { value: 'releaseDate' } });
+    expect(visibleMovieTitles()).toEqual([
+      'Beta Drama',
+      'Gamma Action',
+      'Alpha Action',
+      'Delta Comedy',
+    ]);
+
+    fireEvent.change(screen.getByLabelText('Sort by'), { target: { value: 'title' } });
+    expect(visibleMovieTitles()).toEqual([
+      'Alpha Action',
+      'Beta Drama',
+      'Delta Comedy',
+      'Gamma Action',
+    ]);
+  });
+
+  it('keeps filters and the live search when sorting changes', async () => {
+    await renderCatalog();
+
+    fireEvent.change(screen.getByLabelText('Search by title'), { target: { value: 'a' } });
+    fireEvent.change(screen.getByLabelText('Year'), { target: { value: '2022' } });
+    fireEvent.change(screen.getByLabelText('Genre'), { target: { value: 'Action' } });
+
+    expect(visibleMovieTitles()).toEqual(['Gamma Action']);
+
+    fireEvent.change(screen.getByLabelText('Sort by'), { target: { value: 'title' } });
+
+    expect(visibleMovieTitles()).toEqual(['Gamma Action']);
+    expect(screen.getByLabelText('Search by title')).toHaveValue('a');
+    expect(screen.getByLabelText('Year')).toHaveValue('2022');
+    expect(screen.getByLabelText('Genre')).toHaveValue('Action');
   });
 });

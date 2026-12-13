@@ -29,6 +29,23 @@ const ACCENT_BADGE =
   'inline-flex items-center rounded-full border border-accent/40 bg-accent/10 px-3 py-1 text-xs font-semibold text-accent';
 const NEUTRAL_BADGE =
   'inline-flex items-center rounded-full border border-line bg-graphite-deep/80 px-3 py-1 text-xs font-semibold text-ink';
+const FILTER_LABEL =
+  'flex flex-col gap-1 text-[0.7rem] font-semibold tracking-[0.15em] text-muted uppercase';
+const FILTER_SELECT = `rounded-lg border border-line bg-card px-3 py-1.5 text-sm font-medium text-ink transition duration-200 hover:border-accent/50 focus:border-accent focus:outline-none ${FOCUS_RING}`;
+
+// The year, genre and rating filters use "all" to mean "no restriction".
+const ALL_FILTER = 'all';
+
+type SortOption = 'popularity' | 'rating' | 'releaseDate' | 'title';
+const DEFAULT_SORT: SortOption = 'popularity';
+
+const RATING_FILTERS = [
+  { value: ALL_FILTER, label: 'All ratings' },
+  { value: '6', label: '6.0+' },
+  { value: '7', label: '7.0+' },
+  { value: '8', label: '8.0+' },
+  { value: '9', label: '9.0+' },
+];
 
 type MoviesStatus =
   | { state: 'loading' }
@@ -84,6 +101,53 @@ function formatDirector(director: string | null | undefined): string {
 function formatCast(cast: string[] | undefined): string[] {
   if (!cast) return [];
   return cast.map((member) => member.trim()).filter((member) => member !== '');
+}
+
+// Filter options come from the actual movies on the current page, so no
+// hard-coded genre or year lists are needed.
+function availableReleaseYears(movies: Movie[]): number[] {
+  const years = new Set<number>();
+  for (const movie of movies) {
+    if (movie.releaseYear !== null) years.add(movie.releaseYear);
+  }
+  return [...years].sort((left, right) => right - left);
+}
+
+function availableGenres(movies: Movie[]): string[] {
+  const genres = new Set<string>();
+  for (const movie of movies) {
+    for (const genre of movie.genres ?? []) genres.add(genre);
+  }
+  return [...genres].sort((left, right) => left.localeCompare(right));
+}
+
+function releaseSortKey(movie: Movie): string {
+  if (movie.releaseDate) return movie.releaseDate;
+  return movie.releaseYear === null ? '' : `${movie.releaseYear}-01-01`;
+}
+
+function sortMovies(movies: Movie[], sortBy: SortOption): Movie[] {
+  const sorted = [...movies];
+
+  switch (sortBy) {
+    case 'rating':
+      // Unrated movies (rating null) go last instead of being treated as 0.
+      return sorted.sort((left, right) => (right.rating ?? -1) - (left.rating ?? -1));
+    case 'releaseDate':
+      return sorted.sort((left, right) => {
+        const leftKey = releaseSortKey(left);
+        const rightKey = releaseSortKey(right);
+        if (leftKey === rightKey) return 0;
+        if (leftKey === '') return 1;
+        if (rightKey === '') return -1;
+        return rightKey.localeCompare(leftKey);
+      });
+    case 'title':
+      return sorted.sort((left, right) => left.title.localeCompare(right.title));
+    case 'popularity':
+    default:
+      return sorted.sort((left, right) => (right.popularity ?? 0) - (left.popularity ?? 0));
+  }
 }
 
 // Older Watchlist/Watched snapshots were saved before genres and runtime were
@@ -173,8 +237,8 @@ function PosterFrame({
           src={movie.posterUrl}
           alt={`${movie.title} poster`}
           loading="lazy"
-          className={`h-full w-full object-cover transition duration-500 ${
-            zoomOnHover ? 'group-hover:scale-[1.04] group-hover:brightness-110' : ''
+          className={`h-full w-full object-cover brightness-105 saturate-[1.12] transition duration-500 ${
+            zoomOnHover ? 'group-hover:scale-[1.04] group-hover:brightness-115' : ''
           }`}
         />
       ) : (
@@ -337,7 +401,7 @@ function HeroBanner({ movie, onOpen }: { movie: Movie; onOpen: (movieId: number)
           src={movie.backdropUrl}
           alt=""
           loading="lazy"
-          className="absolute inset-0 h-full w-full object-cover opacity-60"
+          className="absolute inset-0 h-full w-full object-cover opacity-75 saturate-[1.1]"
         />
       ) : (
         <div
@@ -347,7 +411,7 @@ function HeroBanner({ movie, onOpen }: { movie: Movie; onOpen: (movieId: number)
       )}
       <div
         aria-hidden="true"
-        className="absolute inset-0 bg-gradient-to-r from-graphite-deep via-graphite-deep/85 to-graphite-deep/20"
+        className="absolute inset-0 bg-gradient-to-r from-graphite-deep via-graphite-deep/80 to-graphite-deep/10"
       />
       <div
         aria-hidden="true"
@@ -402,7 +466,7 @@ function MovieGridCard({
           <PosterFrame movie={movie} className="aspect-[2/3]" />
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-graphite-deep/80 via-transparent to-transparent opacity-70"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-graphite-deep/45 via-transparent to-transparent"
           />
           <div className="absolute inset-x-3 top-3 flex items-start justify-between gap-2">
             <RatingBadge rating={movie.rating} />
@@ -420,29 +484,31 @@ function MovieGridCard({
           <MovieCardMeta movie={movie} className="mt-2" />
         </div>
       </button>
-      <div className="border-t border-line/70 px-4 py-3">
-        {watched ? (
-          <p className="text-sm font-medium text-accent">Watched</p>
-        ) : inWatchlist ? (
-          <button
-            type="button"
-            onClick={() => onRemoveFromWatchlist(movie.id)}
-            aria-label={`Remove ${movie.title} from Watchlist`}
-            className={`${SECONDARY_BUTTON} w-full`}
-          >
-            Remove from Watchlist
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={() => onAddToWatchlist(movie)}
-            aria-label={`Add ${movie.title} to Watchlist`}
-            className={`${PRIMARY_BUTTON} w-full`}
-          >
-            Add to Watchlist
-          </button>
-        )}
-      </div>
+      {/* A watched movie is indicated only by the badge on the poster; the
+          footer is left out so it cannot show a second "Watched" label. */}
+      {!watched && (
+        <div className="border-t border-line/70 px-4 py-3">
+          {inWatchlist ? (
+            <button
+              type="button"
+              onClick={() => onRemoveFromWatchlist(movie.id)}
+              aria-label={`Remove ${movie.title} from Watchlist`}
+              className={`${SECONDARY_BUTTON} w-full`}
+            >
+              Remove from Watchlist
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onAddToWatchlist(movie)}
+              aria-label={`Add ${movie.title} to Watchlist`}
+              className={`${PRIMARY_BUTTON} w-full`}
+            >
+              Add to Watchlist
+            </button>
+          )}
+        </div>
+      )}
     </li>
   );
 }
@@ -478,7 +544,7 @@ function SavedMovieCard({
           <PosterFrame movie={movie} className="aspect-[2/3]" />
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-graphite-deep/80 via-transparent to-transparent opacity-70"
+            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-graphite-deep/45 via-transparent to-transparent"
           />
           <div className="absolute inset-x-3 top-3 flex justify-end">
             <span className={kind === 'watchlist' ? ACCENT_BADGE : NEUTRAL_BADGE}>
@@ -562,6 +628,10 @@ export default function App() {
   const [activeSearch, setActiveSearch] = useState('');
   const [moviePage, setMoviePage] = useState(1);
   const [reloadToken, setReloadToken] = useState(0);
+  const [yearFilter, setYearFilter] = useState<string>(ALL_FILTER);
+  const [genreFilter, setGenreFilter] = useState<string>(ALL_FILTER);
+  const [ratingFilter, setRatingFilter] = useState<string>(ALL_FILTER);
+  const [sortBy, setSortBy] = useState<SortOption>(DEFAULT_SORT);
 
   const [selectedMovieId, setSelectedMovieId] = useState<number | null>(null);
   const [movieDetailsStatus, setMovieDetailsStatus] = useState<MovieDetailsStatus>({
@@ -711,6 +781,13 @@ export default function App() {
     setMoviePage(nextPage);
   }
 
+  function handleClearFilters() {
+    setYearFilter(ALL_FILTER);
+    setGenreFilter(ALL_FILTER);
+    setRatingFilter(ALL_FILTER);
+    setSortBy(DEFAULT_SORT);
+  }
+
   function handleOpenMovie(movieId: number) {
     setSelectedMovieId(movieId);
     setDetailsReloadToken(0);
@@ -733,6 +810,36 @@ export default function App() {
     setDetailsReloadToken((value) => value + 1);
     setMovieDetailsStatus({ state: 'loading' });
   }
+
+  const pageMovies = moviesStatus.state === 'ready' ? moviesStatus.movies : [];
+  const selectedYear = yearFilter === ALL_FILTER ? null : Number(yearFilter);
+  const selectedGenre = genreFilter === ALL_FILTER ? null : genreFilter;
+  const minimumRating = ratingFilter === ALL_FILTER ? null : Number(ratingFilter);
+
+  // Filters and sorting are applied to the movies already loaded from the API,
+  // so searching, filtering and sorting never send extra requests.
+  const filteredMovies = pageMovies.filter((movie) => {
+    if (selectedYear !== null && movie.releaseYear !== selectedYear) return false;
+    if (selectedGenre !== null && !(movie.genres ?? []).includes(selectedGenre)) return false;
+    if (minimumRating !== null && (movie.rating === null || movie.rating < minimumRating)) {
+      return false;
+    }
+    return true;
+  });
+  const visibleMovies = sortMovies(filteredMovies, sortBy);
+
+  const yearOptions = availableReleaseYears(pageMovies);
+  const genreOptions = availableGenres(pageMovies);
+  // Keep a selected value in the list even when the current page has no such
+  // movie, so pagination or a new search cannot silently change the filter.
+  const yearFilterOptions =
+    selectedYear === null || yearOptions.includes(selectedYear)
+      ? yearOptions
+      : [...yearOptions, selectedYear].sort((left, right) => right - left);
+  const genreFilterOptions =
+    selectedGenre === null || genreOptions.includes(selectedGenre)
+      ? genreOptions
+      : [...genreOptions, selectedGenre].sort((left, right) => left.localeCompare(right));
 
   const featuredMovie =
     moviesStatus.state === 'ready'
@@ -817,6 +924,85 @@ export default function App() {
         </div>
       </header>
 
+      {showSearch && (
+        <div className="border-b border-line/70 bg-graphite-deep/60">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-end gap-3 px-4 py-3 sm:px-6">
+            <div className={FILTER_LABEL}>
+              <label htmlFor="filter-year">Year</label>
+              <select
+                id="filter-year"
+                value={yearFilter}
+                onChange={(event) => setYearFilter(event.target.value)}
+                className={FILTER_SELECT}
+              >
+                <option value={ALL_FILTER}>All years</option>
+                {yearFilterOptions.map((year) => (
+                  <option key={year} value={year}>
+                    {year}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className={FILTER_LABEL}>
+              <label htmlFor="filter-genre">Genre</label>
+              <select
+                id="filter-genre"
+                value={genreFilter}
+                onChange={(event) => setGenreFilter(event.target.value)}
+                className={FILTER_SELECT}
+              >
+                <option value={ALL_FILTER}>All genres</option>
+                {genreFilterOptions.map((genre) => (
+                  <option key={genre} value={genre}>
+                    {genre}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className={FILTER_LABEL}>
+              <label htmlFor="filter-rating">Rating</label>
+              <select
+                id="filter-rating"
+                value={ratingFilter}
+                onChange={(event) => setRatingFilter(event.target.value)}
+                className={FILTER_SELECT}
+              >
+                {RATING_FILTERS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className={FILTER_LABEL}>
+              <label htmlFor="sort-by">Sort by</label>
+              <select
+                id="sort-by"
+                value={sortBy}
+                onChange={(event) => setSortBy(event.target.value as SortOption)}
+                className={FILTER_SELECT}
+              >
+                <option value="popularity">Popularity</option>
+                <option value="rating">Rating</option>
+                <option value="releaseDate">Release Date</option>
+                <option value="title">Title (A–Z)</option>
+              </select>
+            </div>
+
+            <button
+              type="button"
+              onClick={handleClearFilters}
+              className={`${SECONDARY_BUTTON} ml-auto`}
+            >
+              Clear Filters
+            </button>
+          </div>
+        </div>
+      )}
+
       <main className="mx-auto max-w-7xl px-4 pt-8 pb-16 sm:px-6">
         {selectedMovieId === null ? (
           view === 'movies' ? (
@@ -849,7 +1035,7 @@ export default function App() {
                       aria-live="polite"
                       className="rounded-full border border-line bg-card/60 px-3 py-1 text-xs font-medium text-muted"
                     >
-                      {formatMovieCount(moviesStatus.movies.length)}
+                      {formatMovieCount(visibleMovies.length)}
                     </p>
                   )}
                 </div>
@@ -909,10 +1095,20 @@ export default function App() {
                   />
                 )}
 
-                {moviesStatus.state === 'ready' && moviesStatus.movies.length > 0 && (
+                {moviesStatus.state === 'ready' &&
+                  moviesStatus.movies.length > 0 &&
+                  visibleMovies.length === 0 && (
+                    <EmptyState
+                      kind="movies"
+                      title="No movies match your filters"
+                      description="Try changing the year, genre or rating, or clear the filters to see more movies."
+                    />
+                  )}
+
+                {moviesStatus.state === 'ready' && visibleMovies.length > 0 && (
                   <>
                     <ul className="mt-6 grid gap-5 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
-                      {moviesStatus.movies.map((movie) => (
+                      {visibleMovies.map((movie) => (
                         <MovieGridCard
                           key={movie.id}
                           movie={movie}

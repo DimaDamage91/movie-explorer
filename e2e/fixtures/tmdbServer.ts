@@ -25,6 +25,7 @@ function toListItem(movie: TmdbFixtureMovie) {
     backdrop_path: movie.backdrop_path,
     overview: movie.overview,
     vote_average: movie.vote_average,
+    popularity: movie.popularity,
     genre_ids: movie.genres.map((genre) => genre.id),
   };
 }

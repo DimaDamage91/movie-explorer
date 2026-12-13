@@ -15,6 +15,9 @@ export interface Movie {
   backdropUrl?: string | null;
   overview: string;
   rating: number | null;
+  // Optional for the same reason: used for sorting when available.
+  popularity?: number;
+  releaseDate?: string | null;
   genres?: string[];
   runtime?: number | null;
   director?: string | null;

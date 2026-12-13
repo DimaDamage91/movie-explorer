@@ -17,7 +17,7 @@ The repository contains a complete Movie Explorer: a React frontend, an Express 
 ### Frontend (`apps/web`)
 
 - `src/main.tsx` renders `src/App.tsx`.
-- `src/App.tsx` renders the Movie Explorer movie list with TMDB pagination, the live debounced search-by-title input (Stories 1–2), the movie details view (Story 3), and the Watchlist/Watched views and actions (Stories 4–5). The layout is a sticky streaming-style header, a featured-movie hero, shared poster cards and a cinematic details view. Movie cards show genres and runtime; the details view also shows director and cast.
+- `src/App.tsx` renders the Movie Explorer movie list with TMDB pagination, the live debounced search-by-title input (Stories 1–2), year/genre/rating filters with sorting (client-side over the loaded page), the movie details view (Story 3), and the Watchlist/Watched views and actions (Stories 4–5). The layout is a sticky streaming-style header, a compact filter bar, a featured-movie hero, shared poster cards and a cinematic details view. Movie cards show genres and runtime; the details view also shows director and cast.
 - `src/api.ts` contains the functions that call the backend and the API-facing `Movie`/`MoviePage` types.
 - Styling uses Tailwind utility classes (`src/index.css` imports Tailwind). Colours come from design tokens declared in the `@theme` block of `src/index.css` (graphite backgrounds, card surface, orange accent, ink/muted text, border). Components use generated utilities such as `bg-graphite`, `bg-card`, `text-accent` and `border-line`, so the whole palette can be changed in one place.
 
@@ -79,10 +79,17 @@ Also keep the "API endpoints" section up to date.
 | Method | Path | Description | Response |
 | --- | --- | --- | --- |
 | GET | `/api/version` | API name and version | `200 { name, version }` |
-| GET | `/api/movies` | List popular movies for the browse view, with optional `?search=` and `?page=`. `search` returns only movies whose title matches it; `page` is an integer from 1 to 500 and defaults to 1. Movies include `genres` and `runtime` for the cards. | `200 { movies: Movie[], page, totalPages }`, `400 { error }` (invalid `search` or `page`), `500 { error }` (unexpected), `502 { error }` (TMDB unavailable), `503 { error }` (TMDB not configured) |
-| GET | `/api/movies/:id` | Load details for one movie by numeric TMDB id, including `genres`, `runtime`, `director` and `cast`. | `200 { movie: Movie }`, `400 { error }` (invalid id), `404 { error }` (not found), `500 { error }` (unexpected), `502 { error }` (TMDB unavailable), `503 { error }` (TMDB not configured) |
+| GET | `/api/movies` | List popular movies for the browse view, with optional `?search=` and `?page=`. `search` returns only movies whose title matches it; `page` is an integer from 1 to 500 and defaults to 1. Movies include `genres`, `runtime`, `popularity` and `releaseDate` for cards, filtering and sorting. | `200 { movies: Movie[], page, totalPages }`, `400 { error }` (invalid `search` or `page`), `500 { error }` (unexpected), `502 { error }` (TMDB unavailable), `503 { error }` (TMDB not configured) |
+| GET | `/api/movies/:id` | Load details for one movie by numeric TMDB id, including `genres`, `runtime`, `popularity`, `releaseDate`, `director` and `cast`. | `200 { movie: Movie }`, `400 { error }` (invalid id), `404 { error }` (not found), `500 { error }` (unexpected), `502 { error }` (TMDB unavailable), `503 { error }` (TMDB not configured) |
 
 ## Decision log
+
+### 2026-12-13 — Movie filters and sorting, single Watched badge, brighter posters
+
+- **Context:** The Movies page needed year, genre and minimum-rating filters plus popularity/rating/release-date/title sorting that combine with live search. TMDB list responses carry popularity and a full release date, but the API-facing `Movie` shape only exposed `releaseYear`. Watched movies were also marked twice on a card (poster badge and bottom label), and poster artwork looked dim under a heavy overlay.
+- **Decision:** Added optional `popularity` and `releaseDate` (YYYY-MM-DD) to `Movie` and map them from TMDB list/details responses, keeping them optional for older responses and stored snapshots. The frontend filters and sorts the page it already fetched, so no extra API requests are made: year and genre options are derived from the loaded movies, rating thresholds are 6.0+/7.0+/8.0+/9.0+, and "Clear Filters" resets all filters and returns sorting to Popularity. The existing debounced search request is unchanged and combines with the client-side filters. Watched movie cards keep only the poster badge: the bottom Watched label and its footer were removed. Poster images get a small brightness/saturation boost and a lighter bottom gradient, and the hero backdrop is slightly more opaque while its text-side gradients keep the copy readable.
+- **Alternatives:** Server-side filtering/sorting (TMDB has no combined filter endpoint, and it would need extra requests and new pagination semantics), hard-coded year/genre lists (would not reflect actual TMDB data), keeping the duplicate Watched label (explicitly unwanted), or brightening posters by removing overlays entirely (would hurt contrast of overlaid badges and the fade into the card).
+- **Consequences:** Filters and sorting apply to the current TMDB page, matching the existing pagination model. Year and genre options reflect the movies on that page; a selected value stays selectable when later pages do not contain it. `popularity`/`releaseDate` stay optional, so saved Watchlist/Watched snapshots and older API mocks keep working.
 
 ### 2026-12-13 — Cinematic dark UI with centralized design tokens
 
