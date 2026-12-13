@@ -1012,15 +1012,15 @@ export default function App() {
                     </dl>
 
                     <div className="mt-8">
+                      <h3 className="text-sm font-medium text-slate-400">Cast</h3>
+                      <CastList cast={movieDetailsStatus.movie.cast} />
+                    </div>
+
+                    <div className="mt-8">
                       <h3 className="text-sm font-medium text-slate-400">Overview</h3>
                       <p className="mt-2 max-w-3xl text-base leading-7 text-slate-200">
                         {formatOverview(movieDetailsStatus.movie.overview)}
                       </p>
-                    </div>
-
-                    <div className="mt-8">
-                      <h3 className="text-sm font-medium text-slate-400">Cast</h3>
-                      <CastList cast={movieDetailsStatus.movie.cast} />
                     </div>
                   </div>
                 </div>
