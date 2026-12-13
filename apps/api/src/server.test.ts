@@ -178,6 +178,39 @@ describe('GET /api/movies?search=', () => {
   });
 });
 
+describe('GET /api/movies/years', () => {
+  it('responds with the release years from the catalog', async () => {
+    const spy = vi.spyOn(movieService, 'listReleaseYears').mockResolvedValueOnce([2024, 1999]);
+
+    const response = await request(app).get('/api/movies/years');
+
+    expect(response.status).toBe(200);
+    expect(response.headers['content-type']).toMatch(/application\/json/);
+    expect(response.body).toEqual({ years: [2024, 1999] });
+    expect(spy).toHaveBeenCalledOnce();
+  });
+
+  it('responds with 502 when the movie provider fails', async () => {
+    vi.spyOn(movieService, 'listReleaseYears').mockRejectedValueOnce(
+      new TmdbApiError('TMDB request failed with status 500.'),
+    );
+
+    const response = await request(app).get('/api/movies/years');
+
+    expect(response.status).toBe(502);
+    expect(response.body).toEqual({ error: 'Movie data provider is unavailable' });
+  });
+
+  it('responds with 500 for unexpected errors', async () => {
+    vi.spyOn(movieService, 'listReleaseYears').mockRejectedValueOnce(new Error('boom'));
+
+    const response = await request(app).get('/api/movies/years');
+
+    expect(response.status).toBe(500);
+    expect(response.body).toEqual({ error: 'Failed to load release years' });
+  });
+});
+
 describe('GET /api/movies/:id', () => {
   it('responds with a movie when it exists', async () => {
     const spy = vi.spyOn(movieService, 'getMovieById').mockResolvedValueOnce(sampleMovie);

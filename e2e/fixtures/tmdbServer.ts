@@ -30,17 +30,60 @@ function toListItem(movie: TmdbFixtureMovie) {
   };
 }
 
-// The details endpoint adds runtime, genre names and credits (director/cast).
+// The details endpoint adds runtime, genre names, credits (director/cast) and
+// production countries. TMDB uses { iso_3166_1, name } objects for countries.
 function toDetails(movie: TmdbFixtureMovie) {
   const director = movie.director ?? 'Fixture Director';
   const cast = movie.cast ?? ['Fixture Actor 1', 'Fixture Actor 2', 'Fixture Actor 3'];
+  const countries = movie.productionCountries ?? ['United States of America'];
 
   return {
     ...movie,
+    production_countries: countries.map((name) => ({
+      iso_3166_1: name.slice(0, 2).toUpperCase(),
+      name,
+    })),
     credits: {
       crew: [{ id: 1, name: director, job: 'Director', department: 'Directing' }],
       cast: cast.map((name, index) => ({ id: index + 1, name, order: index })),
     },
+  };
+}
+
+// The videos endpoint returns trailers/teasers for movies that have a trailer
+// key. A Clip is included to prove the UI ignores non-trailer videos.
+function toVideos(movie: TmdbFixtureMovie) {
+  if (!movie.trailerKey) return { id: movie.id, results: [] };
+
+  return {
+    id: movie.id,
+    results: [
+      {
+        id: `${movie.trailerKey}-official`,
+        key: movie.trailerKey,
+        name: 'Official Trailer',
+        site: 'YouTube',
+        type: 'Trailer',
+        official: true,
+        published_at: '2020-01-01T00:00:00.000Z',
+      },
+      {
+        id: `${movie.trailerKey}-teaser`,
+        key: `${movie.trailerKey}-teaser`,
+        name: 'Teaser',
+        site: 'YouTube',
+        type: 'Teaser',
+        official: true,
+      },
+      {
+        id: `${movie.trailerKey}-clip`,
+        key: `${movie.trailerKey}-clip`,
+        name: 'Clip',
+        site: 'YouTube',
+        type: 'Clip',
+        official: true,
+      },
+    ],
   };
 }
 
@@ -103,6 +146,21 @@ const server = createServer((request, response) => {
         : fixtureMovies.filter((movie) => movie.title.toLowerCase().includes(query));
 
     sendJson(response, 200, paginate(matches, readPage(url.searchParams.get('page'))));
+    return;
+  }
+
+  const videosMatch = /^\/3\/movie\/([0-9]+)\/videos$/.exec(url.pathname);
+  if (videosMatch) {
+    const movie = fixtureMovies.find((entry) => entry.id === Number(videosMatch[1]));
+
+    if (!movie) {
+      sendJson(response, 404, {
+        status_message: 'The resource you requested could not be found.',
+      });
+      return;
+    }
+
+    sendJson(response, 200, toVideos(movie));
     return;
   }
 

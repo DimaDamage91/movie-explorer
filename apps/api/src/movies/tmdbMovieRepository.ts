@@ -1,4 +1,4 @@
-import type { Movie, MoviePage } from './types.ts';
+import type { Movie, MoviePage, MovieVideo } from './types.ts';
 import type { MovieRepository } from './movieRepository.ts';
 
 const DEFAULT_BASE_URL = 'https://api.themoviedb.org/3';
@@ -14,6 +14,10 @@ const MAX_CAST_MEMBERS = 5;
 const GENRE_LIST_TTL_MS = 24 * 60 * 60 * 1000;
 const MOVIE_DETAILS_TTL_MS = 60 * 60 * 1000;
 const MAX_DETAILS_CONCURRENCY = 6;
+// TMDB has no "release years" endpoint, so the year filter is built from the
+// first pages of the popular catalog. The result is cached for a day.
+const RELEASE_YEAR_PAGES = 5;
+const RELEASE_YEARS_TTL_MS = 24 * 60 * 60 * 1000;
 
 export type TmdbFetch = (
   input: string | URL | Request,
@@ -141,6 +145,49 @@ function mapGenreIds(value: unknown, genreNames: Map<number, string>): string[] 
   return names.length > 0 ? names : undefined;
 }
 
+// TMDB returns production countries as { iso_3166_1, name }. The readable name
+// is used by the UI, with the ISO code as a last-resort fallback.
+function mapProductionCountries(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+
+  const names: string[] = [];
+  for (const entry of value) {
+    if (!isRecord(entry)) continue;
+
+    const name =
+      asNonEmptyString(entry.name) ?? asNonEmptyString(entry.iso_3166_1);
+    if (name !== null && !names.includes(name)) names.push(name);
+  }
+
+  return names.length > 0 ? names : undefined;
+}
+
+function mapVideos(value: unknown): MovieVideo[] | undefined {
+  if (!isRecord(value) || !Array.isArray(value.results)) return undefined;
+
+  const videos: MovieVideo[] = [];
+  for (const entry of value.results) {
+    if (!isRecord(entry)) continue;
+
+    const key = asNonEmptyString(entry.key);
+    const site = asNonEmptyString(entry.site);
+    const type = asNonEmptyString(entry.type);
+    if (key === null || site === null || type === null) continue;
+
+    videos.push({
+      id: asNonEmptyString(entry.id) ?? key,
+      key,
+      name: asNonEmptyString(entry.name) ?? 'Trailer',
+      site,
+      type,
+      official: entry.official === true,
+      publishedAt: asNonEmptyString(entry.published_at),
+    });
+  }
+
+  return videos.length > 0 ? videos : undefined;
+}
+
 interface MovieCredits {
   director: string | null;
   cast: string[];
@@ -209,6 +256,10 @@ function mapMovie(
 
   const popularity = parsePopularity(item.popularity);
   if (popularity !== null) movie.popularity = popularity;
+
+  // TMDB only returns production countries on the details endpoint.
+  const productionCountries = mapProductionCountries(item.production_countries);
+  if (productionCountries !== undefined) movie.productionCountries = productionCountries;
 
   const genres = mapGenres(item.genres) ?? mapGenreIds(item.genre_ids, genreNames ?? new Map());
   if (genres !== undefined) movie.genres = genres;
@@ -297,6 +348,15 @@ export class TmdbMovieRepository implements MovieRepository {
   private pendingGenreNames: Promise<Map<number, string>> | null = null;
   private readonly movieCache = new Map<number, { movie: Movie | null; expiresAt: number }>();
   private readonly pendingMovies = new Map<number, Promise<Movie | null>>();
+  // Videos are only loaded for the details view, never for every list card.
+  private readonly videoCache = new Map<
+    number,
+    { videos: MovieVideo[] | undefined; expiresAt: number }
+  >();
+  private readonly pendingVideos = new Map<number, Promise<MovieVideo[] | undefined>>();
+  private releaseYears: number[] | null = null;
+  private releaseYearsExpiresAt = 0;
+  private pendingReleaseYears: Promise<number[]> | null = null;
 
   constructor(options: TmdbMovieRepositoryOptions = {}) {
     this.apiKey = options.apiKey;
@@ -333,7 +393,54 @@ export class TmdbMovieRepository implements MovieRepository {
 
   async getMovieById(id: number): Promise<Movie | null> {
     if (!Number.isInteger(id) || id < 1) return null;
-    return this.loadMovieDetails(id);
+
+    const movie = await this.loadMovieDetails(id);
+    if (movie === null) return null;
+
+    // Trailer information is only needed when one movie is opened, so it is
+    // requested separately and never for every card in the catalog.
+    const videos = await this.loadMovieVideos(id);
+    return videos === undefined ? movie : { ...movie, videos };
+  }
+
+  async listReleaseYears(): Promise<number[]> {
+    const now = Date.now();
+    if (this.releaseYears !== null && now < this.releaseYearsExpiresAt) {
+      return this.releaseYears;
+    }
+    if (this.pendingReleaseYears !== null) return this.pendingReleaseYears;
+
+    // TMDB has no endpoint that lists release years. A small sample of the
+    // popular catalog provides the actual years for the filter; it is cached.
+    const pending = Promise.all(
+      Array.from({ length: RELEASE_YEAR_PAGES }, (_, index) =>
+        this.request('movie/popular', { page: String(index + 1) }),
+      ),
+    )
+      .then((payloads) => {
+        const years = new Set<number>();
+
+        for (const payload of payloads) {
+          if (!isRecord(payload) || !Array.isArray(payload.results)) continue;
+
+          for (const item of payload.results) {
+            if (!isRecord(item)) continue;
+            const year = parseReleaseYear(item.release_date);
+            if (year !== null) years.add(year);
+          }
+        }
+
+        const sorted = [...years].sort((left, right) => right - left);
+        this.releaseYears = sorted;
+        this.releaseYearsExpiresAt = Date.now() + RELEASE_YEARS_TTL_MS;
+        return sorted;
+      })
+      .finally(() => {
+        this.pendingReleaseYears = null;
+      });
+
+    this.pendingReleaseYears = pending;
+    return pending;
   }
 
   // TMDB list responses have genre ids and no runtime. Each movie's runtime is
@@ -355,6 +462,8 @@ export class TmdbMovieRepository implements MovieRepository {
             ...movie,
             genres: details.genres ?? movie.genres,
             runtime: details.runtime ?? movie.runtime,
+            productionCountries:
+              details.productionCountries ?? movie.productionCountries,
           };
         } catch {
           // A single unavailable movie must not break the whole page.
@@ -414,6 +523,34 @@ export class TmdbMovieRepository implements MovieRepository {
       });
 
     this.pendingMovies.set(id, request);
+    return request;
+  }
+
+  private loadMovieVideos(id: number): Promise<MovieVideo[] | undefined> {
+    const cached = this.videoCache.get(id);
+    if (cached !== undefined && Date.now() < cached.expiresAt) {
+      return Promise.resolve(cached.videos);
+    }
+
+    const pending = this.pendingVideos.get(id);
+    if (pending !== undefined) return pending;
+
+    const request = this.request(`movie/${id}/videos`, {})
+      .then((payload) => mapVideos(payload))
+      // Trailers are optional; a failure must not break the details page.
+      .catch(() => undefined)
+      .then((videos) => {
+        this.videoCache.set(id, {
+          videos,
+          expiresAt: Date.now() + MOVIE_DETAILS_TTL_MS,
+        });
+        return videos;
+      })
+      .finally(() => {
+        this.pendingVideos.delete(id);
+      });
+
+    this.pendingVideos.set(id, request);
     return request;
   }
 

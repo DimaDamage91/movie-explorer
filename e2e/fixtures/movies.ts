@@ -13,6 +13,10 @@ export interface TmdbFixtureMovie {
   popularity: number;
   runtime: number;
   genres: { id: number; name: string }[];
+  // Readable production country names. Defaults to the USA when omitted.
+  productionCountries?: string[];
+  // A YouTube key for the trailer; null explicitly means "no trailer".
+  trailerKey?: string | null;
   director?: string;
   cast?: string[];
 }
@@ -30,6 +34,8 @@ export const fixtureMovies: TmdbFixtureMovie[] = [
     popularity: 950,
     runtime: 142,
     genres: [{ id: 18, name: 'Drama' }],
+    productionCountries: ['United States of America'],
+    trailerKey: null,
   },
   {
     id: 238,
@@ -69,6 +75,8 @@ export const fixtureMovies: TmdbFixtureMovie[] = [
       { id: 80, name: 'Crime' },
       { id: 18, name: 'Drama' },
     ],
+    productionCountries: ['United States of America', 'United Kingdom'],
+    trailerKey: 'dark-knight-trailer',
   },
   {
     id: 27205,
@@ -81,6 +89,8 @@ export const fixtureMovies: TmdbFixtureMovie[] = [
     popularity: 830,
     runtime: 148,
     genres: [{ id: 878, name: 'Science Fiction' }],
+    productionCountries: ['United States of America', 'United Kingdom'],
+    trailerKey: 'inception-trailer',
   },
   {
     id: 129,
@@ -93,6 +103,7 @@ export const fixtureMovies: TmdbFixtureMovie[] = [
     popularity: 790,
     runtime: 125,
     genres: [{ id: 16, name: 'Animation' }, { id: 14, name: 'Fantasy' }],
+    productionCountries: ['Japan'],
   },
   {
     id: 680,
@@ -174,6 +185,7 @@ export const fixtureMovies: TmdbFixtureMovie[] = [
     popularity: 550,
     runtime: 133,
     genres: [{ id: 18, name: 'Drama' }, { id: 53, name: 'Thriller' }],
+    productionCountries: ['South Korea'],
   },
   {
     id: 76341,

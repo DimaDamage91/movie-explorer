@@ -5,6 +5,16 @@ export interface VersionInfo {
   version: string;
 }
 
+export interface MovieVideo {
+  id: string;
+  key: string;
+  name: string;
+  site: string;
+  type: string;
+  official: boolean;
+  publishedAt?: string | null;
+}
+
 export interface Movie {
   id: number;
   title: string;
@@ -18,6 +28,10 @@ export interface Movie {
   // Optional for the same reason: used for sorting when available.
   popularity?: number;
   releaseDate?: string | null;
+  // Readable production country names from TMDB.
+  productionCountries?: string[];
+  // YouTube trailers and teasers, only returned by the movie details endpoint.
+  videos?: MovieVideo[];
   genres?: string[];
   runtime?: number | null;
   director?: string | null;
@@ -86,4 +100,21 @@ export async function fetchMovieDetails(id: number, signal?: AbortSignal): Promi
 
   const data = (await response.json()) as MovieDetailsResponse;
   return data.movie;
+}
+
+// Release years that occur in the catalog, newest first. The backend derives
+// them from TMDB and caches them, so the year filter is not limited to one page.
+export async function fetchReleaseYears(signal?: AbortSignal): Promise<number[]> {
+  const response = await fetch('/api/movies/years', { signal });
+
+  if (!response.ok) {
+    throw new Error(`Request failed with status ${response.status}`);
+  }
+
+  const data = (await response.json()) as { years?: unknown };
+  if (!Array.isArray(data.years)) return [];
+
+  return data.years.filter(
+    (year): year is number => typeof year === 'number' && Number.isInteger(year),
+  );
 }

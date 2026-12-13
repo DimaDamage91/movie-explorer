@@ -1,5 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
-import { fetchMovieDetails, fetchMovies, type Movie } from './api.ts';
+import {
+  fetchMovieDetails,
+  fetchMovies,
+  fetchReleaseYears,
+  type Movie,
+  type MovieVideo,
+} from './api.ts';
 import {
   addToWatchlist,
   isInWatchlist,
@@ -33,18 +39,21 @@ const FILTER_LABEL =
   'flex flex-col gap-1 text-[0.7rem] font-semibold tracking-[0.15em] text-muted uppercase';
 const FILTER_SELECT = `rounded-lg border border-line bg-card px-3 py-1.5 text-sm font-medium text-ink transition duration-200 hover:border-accent/50 focus:border-accent focus:outline-none ${FOCUS_RING}`;
 
-// The year, genre and rating filters use "all" to mean "no restriction".
+// The year, genre, country and rating filters use "all" to mean "no restriction".
 const ALL_FILTER = 'all';
 
-type SortOption = 'popularity' | 'rating' | 'releaseDate' | 'title';
-const DEFAULT_SORT: SortOption = 'popularity';
+type SortOption = 'rating' | 'releaseDate' | 'title';
+// The catalog arrives ordered by TMDB popularity. Rating is the sensible
+// default once popularity is no longer available as an explicit sort option.
+const DEFAULT_SORT: SortOption = 'rating';
 
 const RATING_FILTERS = [
   { value: ALL_FILTER, label: 'All ratings' },
-  { value: '6', label: '6.0+' },
-  { value: '7', label: '7.0+' },
-  { value: '8', label: '8.0+' },
-  { value: '9', label: '9.0+' },
+  { value: '5', label: '5.0+' },
+  { value: '4', label: '4.0+' },
+  { value: '3', label: '3.0+' },
+  { value: '2', label: '2.0+' },
+  { value: '1', label: '1.0+' },
 ];
 
 type MoviesStatus =
@@ -104,7 +113,7 @@ function formatCast(cast: string[] | undefined): string[] {
 }
 
 // Filter options come from the actual movies on the current page, so no
-// hard-coded genre or year lists are needed.
+// hard-coded genre or country lists are needed.
 function availableReleaseYears(movies: Movie[]): number[] {
   const years = new Set<number>();
   for (const movie of movies) {
@@ -121,6 +130,35 @@ function availableGenres(movies: Movie[]): string[] {
   return [...genres].sort((left, right) => left.localeCompare(right));
 }
 
+function availableCountries(movies: Movie[]): string[] {
+  const countries = new Set<string>();
+  for (const movie of movies) {
+    for (const country of movie.productionCountries ?? []) countries.add(country);
+  }
+  return [...countries].sort((left, right) => left.localeCompare(right));
+}
+
+function mergeSortedValues(primary: number[], extra: number[]): number[] {
+  return [...new Set([...primary, ...extra])].sort((left, right) => right - left);
+}
+
+// Cards stay readable by showing at most two countries and summarising the rest.
+function formatCountries(countries: string[] | undefined): string | null {
+  if (!countries) return null;
+
+  const cleaned = countries.map((country) => country.trim()).filter((country) => country !== '');
+  if (cleaned.length === 0) return null;
+  if (cleaned.length <= 2) return cleaned.join(', ');
+  return `${cleaned.slice(0, 2).join(', ')} +${cleaned.length - 2}`;
+}
+
+function formatCountryList(countries: string[] | undefined): string {
+  const cleaned = (countries ?? [])
+    .map((country) => country.trim())
+    .filter((country) => country !== '');
+  return cleaned.length === 0 ? 'Not available' : cleaned.join(', ');
+}
+
 function releaseSortKey(movie: Movie): string {
   if (movie.releaseDate) return movie.releaseDate;
   return movie.releaseYear === null ? '' : `${movie.releaseYear}-01-01`;
@@ -130,9 +168,6 @@ function sortMovies(movies: Movie[], sortBy: SortOption): Movie[] {
   const sorted = [...movies];
 
   switch (sortBy) {
-    case 'rating':
-      // Unrated movies (rating null) go last instead of being treated as 0.
-      return sorted.sort((left, right) => (right.rating ?? -1) - (left.rating ?? -1));
     case 'releaseDate':
       return sorted.sort((left, right) => {
         const leftKey = releaseSortKey(left);
@@ -144,20 +179,115 @@ function sortMovies(movies: Movie[], sortBy: SortOption): Movie[] {
       });
     case 'title':
       return sorted.sort((left, right) => left.title.localeCompare(right.title));
-    case 'popularity':
+    case 'rating':
     default:
-      return sorted.sort((left, right) => (right.popularity ?? 0) - (left.popularity ?? 0));
+      // Unrated movies (rating null) go last instead of being treated as 0.
+      return sorted.sort((left, right) => (right.rating ?? -1) - (left.rating ?? -1));
   }
 }
 
-// Older Watchlist/Watched snapshots were saved before genres and runtime were
-// stored, so those entries get their metadata loaded once from the API.
+function youtubeVideos(videos: MovieVideo[] | undefined): MovieVideo[] {
+  if (!videos) return [];
+  return videos.filter(
+    (video) => video.site.toLowerCase() === 'youtube' && video.key.trim() !== '',
+  );
+}
+
+function trailerPriority(video: MovieVideo): number {
+  if (video.type === 'Trailer') return video.official ? 0 : 1;
+  if (video.type === 'Teaser') return video.official ? 2 : 3;
+  return 99;
+}
+
+// Official trailers first, then other trailers, then teasers. Clip-style videos
+// and non-YouTube entries are ignored so unrelated videos never appear.
+function selectTrailerOptions(videos: MovieVideo[] | undefined): MovieVideo[] {
+  const seen = new Set<string>();
+
+  return youtubeVideos(videos)
+    .filter((video) => video.type === 'Trailer' || video.type === 'Teaser')
+    .sort((left, right) => trailerPriority(left) - trailerPriority(right))
+    .filter((video) => {
+      if (seen.has(video.key)) return false;
+      seen.add(video.key);
+      return true;
+    });
+}
+
+function selectBackgroundTrailer(videos: MovieVideo[] | undefined): MovieVideo | null {
+  return selectTrailerOptions(videos)[0] ?? null;
+}
+
+// Muted, looped and chrome-free embed: the trailer only runs as a background.
+function backgroundTrailerUrl(key: string): string {
+  const params = new URLSearchParams({
+    autoplay: '1',
+    mute: '1',
+    controls: '0',
+    loop: '1',
+    playlist: key,
+    playsinline: '1',
+    modestbranding: '1',
+    rel: '0',
+    iv_load_policy: '3',
+    disablekb: '1',
+    fs: '0',
+  });
+
+  return `https://www.youtube.com/embed/${key}?${params.toString()}`;
+}
+
+function usePrefersReducedMotion(): boolean {
+  const [reducedMotion, setReducedMotion] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => setReducedMotion(media.matches);
+
+    update();
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
+
+  return reducedMotion;
+}
+
+// Background trailers are only mounted while their section is on screen, so a
+// video never keeps playing (or downloading) after the user scrolls away.
+function useInView<T extends Element>(active = true) {
+  const ref = useRef<T | null>(null);
+  const [inView, setInView] = useState(true);
+
+  useEffect(() => {
+    if (!active) return;
+
+    const node = ref.current;
+    if (!node || typeof IntersectionObserver !== 'function') return;
+
+    const observer = new IntersectionObserver(
+      (entries) => setInView(entries[0]?.isIntersecting ?? true),
+      { threshold: 0.15 },
+    );
+    observer.observe(node);
+
+    return () => observer.disconnect();
+  }, [active]);
+
+  return { containerRef: ref, inView };
+}
+
+// Older Watchlist/Watched snapshots were saved before genres, runtime and
+// production countries were stored, so those entries get their metadata loaded
+// once from the API.
 function needsMovieMetadata(movie: Movie): boolean {
   return (
     movie.genres === undefined ||
     movie.genres.length === 0 ||
     movie.runtime === undefined ||
-    movie.runtime === null
+    movie.runtime === null ||
+    movie.productionCountries === undefined
   );
 }
 
@@ -167,19 +297,21 @@ function mergeMovieMetadata(movie: Movie, details: Movie | null | undefined): Mo
 
   const genres = details.genres ?? movie.genres;
   const runtime = details.runtime ?? movie.runtime;
+  const productionCountries = details.productionCountries ?? movie.productionCountries;
   const director = details.director ?? movie.director;
   const cast = details.cast ?? movie.cast;
 
   if (
     genres === movie.genres &&
     runtime === movie.runtime &&
+    productionCountries === movie.productionCountries &&
     director === movie.director &&
     cast === movie.cast
   ) {
     return movie;
   }
 
-  return { ...movie, genres, runtime, director, cast };
+  return { ...movie, genres, runtime, productionCountries, director, cast };
 }
 
 function mergeEntryMetadata<T extends WatchlistEntry | WatchedEntry>(
@@ -270,11 +402,14 @@ function RatingBadge({ rating, className = '' }: { rating: number | null; classN
   );
 }
 
-// Genres and runtime on the movie cards use the same formatting everywhere.
+// Genres, runtime and production countries on the movie cards use the same
+// formatting everywhere.
 function MovieCardMeta({ movie, className = '' }: { movie: Movie; className?: string }) {
-  const values = [formatGenres(movie.genres), formatRuntime(movie.runtime)].filter(
-    (value): value is string => Boolean(value),
-  );
+  const values = [
+    formatGenres(movie.genres),
+    formatRuntime(movie.runtime),
+    formatCountries(movie.productionCountries),
+  ].filter((value): value is string => Boolean(value));
 
   if (values.length === 0) return null;
 
@@ -390,18 +525,54 @@ function MovieCardSkeleton() {
   );
 }
 
-function HeroBanner({ movie, onOpen }: { movie: Movie; onOpen: (movieId: number) => void }) {
+// A muted, chrome-free YouTube embed that fills its container like a poster.
+export function TrailerBackdrop({ title, trailer }: { title: string; trailer: MovieVideo }) {
+  return (
+    <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
+      <iframe
+        key={trailer.key}
+        src={backgroundTrailerUrl(trailer.key)}
+        title={`${title} trailer background`}
+        tabIndex={-1}
+        allow="autoplay; encrypted-media; picture-in-picture"
+        className="absolute top-1/2 left-1/2 h-[56.25vw] w-[177.78vh] min-h-full min-w-full -translate-x-1/2 -translate-y-1/2 border-0"
+      />
+    </div>
+  );
+}
+
+function HeroBanner({
+  movie,
+  trailer,
+  onOpen,
+}: {
+  movie: Movie;
+  trailer: MovieVideo | null;
+  onOpen: (movieId: number) => void;
+}) {
+  const { containerRef, inView } = useInView<HTMLElement>();
+
   return (
     <section
+      ref={containerRef}
       aria-label="Featured movie"
-      className="relative mt-6 overflow-hidden rounded-2xl border border-line/70 bg-graphite-deep shadow-card"
+      className="relative mt-6 flex min-h-[560px] flex-col overflow-hidden rounded-2xl border border-line/70 bg-graphite-deep shadow-card sm:min-h-[700px] lg:min-h-[760px]"
     >
-      {movie.backdropUrl ? (
+      {trailer && inView ? (
+        <TrailerBackdrop title={movie.title} trailer={trailer} />
+      ) : movie.backdropUrl ? (
         <img
           src={movie.backdropUrl}
           alt=""
           loading="lazy"
           className="absolute inset-0 h-full w-full object-cover opacity-75 saturate-[1.1]"
+        />
+      ) : movie.posterUrl ? (
+        <img
+          src={movie.posterUrl}
+          alt=""
+          loading="lazy"
+          className="absolute inset-0 h-full w-full scale-110 object-cover opacity-60 blur-sm"
         />
       ) : (
         <div
@@ -417,7 +588,7 @@ function HeroBanner({ movie, onOpen }: { movie: Movie; onOpen: (movieId: number)
         aria-hidden="true"
         className="absolute inset-0 bg-gradient-to-t from-graphite-deep via-graphite-deep/20 to-transparent"
       />
-      <div className="relative flex min-h-[340px] max-w-3xl flex-col items-start justify-end gap-4 p-6 sm:min-h-[420px] sm:p-10">
+      <div className="relative mt-auto flex w-full max-w-3xl flex-col items-start gap-4 p-6 sm:p-10">
         <span className="inline-flex items-center rounded-full border border-accent/40 bg-accent/10 px-3 py-1 text-xs font-semibold tracking-[0.2em] text-accent uppercase">
           Featured
         </span>
@@ -528,9 +699,12 @@ function SavedMovieCard({
   onMarkAsWatched?: (movie: Movie) => void;
   onRemove: (movieId: number) => void;
 }) {
-  const meta = [formatRating(movie.rating), formatGenres(movie.genres), formatRuntime(movie.runtime)].filter(
-    (value): value is string => Boolean(value),
-  );
+  const meta = [
+    formatRating(movie.rating),
+    formatGenres(movie.genres),
+    formatRuntime(movie.runtime),
+    formatCountries(movie.productionCountries),
+  ].filter((value): value is string => Boolean(value));
 
   return (
     <li className="group flex flex-col overflow-hidden rounded-xl border border-line/70 bg-card shadow-card transition duration-300 hover:-translate-y-1 hover:border-accent/50 hover:shadow-glow">
@@ -630,14 +804,27 @@ export default function App() {
   const [reloadToken, setReloadToken] = useState(0);
   const [yearFilter, setYearFilter] = useState<string>(ALL_FILTER);
   const [genreFilter, setGenreFilter] = useState<string>(ALL_FILTER);
+  const [countryFilter, setCountryFilter] = useState<string>(ALL_FILTER);
   const [ratingFilter, setRatingFilter] = useState<string>(ALL_FILTER);
   const [sortBy, setSortBy] = useState<SortOption>(DEFAULT_SORT);
+  // Years from the catalog (not just the current page) fill the year filter.
+  const [catalogYears, setCatalogYears] = useState<number[]>([]);
+  // The featured movie's trailer is loaded only for the Discover banner.
+  const [featuredTrailer, setFeaturedTrailer] = useState<{
+    movieId: number;
+    video: MovieVideo;
+  } | null>(null);
+  const [selectedTrailerKey, setSelectedTrailerKey] = useState<string | null>(null);
+  const prefersReducedMotion = usePrefersReducedMotion();
 
   const [selectedMovieId, setSelectedMovieId] = useState<number | null>(null);
   const [movieDetailsStatus, setMovieDetailsStatus] = useState<MovieDetailsStatus>({
     state: 'loading',
   });
   const [detailsReloadToken, setDetailsReloadToken] = useState(0);
+  const { containerRef: detailsMediaRef, inView: detailsMediaInView } = useInView<HTMLDivElement>(
+    movieDetailsStatus.state === 'ready',
+  );
 
   const [watchlistEntries, setWatchlistEntries] = useState<WatchlistEntry[]>(() => loadWatchlist());
   const [watchedEntries, setWatchedEntries] = useState<WatchedEntry[]>(() => loadWatched());
@@ -693,6 +880,22 @@ export default function App() {
 
     return () => controller.abort();
   }, [reloadToken, activeSearch, moviePage]);
+
+  // The year filter lists actual catalog years, not only the current page.
+  useEffect(() => {
+    const controller = new AbortController();
+
+    fetchReleaseYears(controller.signal)
+      .then((years) => {
+        if (controller.signal.aborted) return;
+        setCatalogYears(years);
+      })
+      .catch(() => {
+        // The years from the current page still populate the filter.
+      });
+
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     if (selectedMovieId === null) return;
@@ -784,6 +987,7 @@ export default function App() {
   function handleClearFilters() {
     setYearFilter(ALL_FILTER);
     setGenreFilter(ALL_FILTER);
+    setCountryFilter(ALL_FILTER);
     setRatingFilter(ALL_FILTER);
     setSortBy(DEFAULT_SORT);
   }
@@ -792,6 +996,7 @@ export default function App() {
     setSelectedMovieId(movieId);
     setDetailsReloadToken(0);
     setMovieDetailsStatus({ state: 'loading' });
+    setSelectedTrailerKey(null);
   }
 
   function handleCloseMovie() {
@@ -814,6 +1019,7 @@ export default function App() {
   const pageMovies = moviesStatus.state === 'ready' ? moviesStatus.movies : [];
   const selectedYear = yearFilter === ALL_FILTER ? null : Number(yearFilter);
   const selectedGenre = genreFilter === ALL_FILTER ? null : genreFilter;
+  const selectedCountry = countryFilter === ALL_FILTER ? null : countryFilter;
   const minimumRating = ratingFilter === ALL_FILTER ? null : Number(ratingFilter);
 
   // Filters and sorting are applied to the movies already loaded from the API,
@@ -821,6 +1027,12 @@ export default function App() {
   const filteredMovies = pageMovies.filter((movie) => {
     if (selectedYear !== null && movie.releaseYear !== selectedYear) return false;
     if (selectedGenre !== null && !(movie.genres ?? []).includes(selectedGenre)) return false;
+    if (
+      selectedCountry !== null &&
+      !(movie.productionCountries ?? []).includes(selectedCountry)
+    ) {
+      return false;
+    }
     if (minimumRating !== null && (movie.rating === null || movie.rating < minimumRating)) {
       return false;
     }
@@ -828,18 +1040,25 @@ export default function App() {
   });
   const visibleMovies = sortMovies(filteredMovies, sortBy);
 
-  const yearOptions = availableReleaseYears(pageMovies);
+  // The year list combines catalog years with the current page so it stays wide
+  // even when the release-years request fails.
+  const yearOptions = mergeSortedValues(catalogYears, availableReleaseYears(pageMovies));
   const genreOptions = availableGenres(pageMovies);
+  const countryOptions = availableCountries(pageMovies);
   // Keep a selected value in the list even when the current page has no such
   // movie, so pagination or a new search cannot silently change the filter.
   const yearFilterOptions =
     selectedYear === null || yearOptions.includes(selectedYear)
       ? yearOptions
-      : [...yearOptions, selectedYear].sort((left, right) => right - left);
+      : mergeSortedValues(yearOptions, [selectedYear]);
   const genreFilterOptions =
     selectedGenre === null || genreOptions.includes(selectedGenre)
       ? genreOptions
       : [...genreOptions, selectedGenre].sort((left, right) => left.localeCompare(right));
+  const countryFilterOptions =
+    selectedCountry === null || countryOptions.includes(selectedCountry)
+      ? countryOptions
+      : [...countryOptions, selectedCountry].sort((left, right) => left.localeCompare(right));
 
   const featuredMovie =
     moviesStatus.state === 'ready'
@@ -847,6 +1066,54 @@ export default function App() {
       : undefined;
 
   const showSearch = selectedMovieId === null && view === 'movies';
+  const detailsMovie =
+    movieDetailsStatus.state === 'ready' ? movieDetailsStatus.movie : undefined;
+  const trailerOptions = selectTrailerOptions(detailsMovie?.videos);
+  const activeTrailerKey = trailerOptions.some(
+    (trailer) => trailer.key === selectedTrailerKey,
+  )
+    ? selectedTrailerKey
+    : (trailerOptions[0]?.key ?? null);
+  const activeTrailer =
+    trailerOptions.find((trailer) => trailer.key === activeTrailerKey) ?? null;
+  const detailsBackdropTrailer = prefersReducedMotion
+    ? null
+    : selectBackgroundTrailer(detailsMovie?.videos);
+  const featuredTrailerVideo =
+    featuredMovie && featuredTrailer?.movieId === featuredMovie.id
+      ? featuredTrailer.video
+      : null;
+
+  // The Discover banner needs the featured movie's trailer, which is only
+  // available from the details endpoint. It is fetched once per featured movie
+  // and only while the banner is actually shown.
+  useEffect(() => {
+    // Without a real backdrop the banner keeps its poster fallback, so loading
+    // a trailer would only cost a request.
+    if (
+      !showSearch ||
+      activeSearch !== '' ||
+      !featuredMovie?.backdropUrl ||
+      prefersReducedMotion
+    ) {
+      return;
+    }
+
+    const movieId = featuredMovie.id;
+    const controller = new AbortController();
+
+    fetchMovieDetails(movieId, controller.signal)
+      .then((movie) => {
+        if (controller.signal.aborted) return;
+        const video = selectBackgroundTrailer(movie.videos);
+        if (video !== null) setFeaturedTrailer({ movieId, video });
+      })
+      .catch(() => {
+        // The poster/backdrop fallback stays visible when the lookup fails.
+      });
+
+    return () => controller.abort();
+  }, [activeSearch, featuredMovie, prefersReducedMotion, showSearch]);
 
   return (
     <div className="min-h-screen bg-graphite text-ink">
@@ -962,6 +1229,23 @@ export default function App() {
             </div>
 
             <div className={FILTER_LABEL}>
+              <label htmlFor="filter-country">Country</label>
+              <select
+                id="filter-country"
+                value={countryFilter}
+                onChange={(event) => setCountryFilter(event.target.value)}
+                className={FILTER_SELECT}
+              >
+                <option value={ALL_FILTER}>All countries</option>
+                {countryFilterOptions.map((country) => (
+                  <option key={country} value={country}>
+                    {country}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className={FILTER_LABEL}>
               <label htmlFor="filter-rating">Rating</label>
               <select
                 id="filter-rating"
@@ -985,9 +1269,8 @@ export default function App() {
                 onChange={(event) => setSortBy(event.target.value as SortOption)}
                 className={FILTER_SELECT}
               >
-                <option value="popularity">Popularity</option>
-                <option value="rating">Rating</option>
-                <option value="releaseDate">Release Date</option>
+                <option value="rating">Rating (highest first)</option>
+                <option value="releaseDate">Release Date (newest first)</option>
                 <option value="title">Title (A–Z)</option>
               </select>
             </div>
@@ -1017,7 +1300,11 @@ export default function App() {
               </div>
 
               {activeSearch === '' && featuredMovie && (
-                <HeroBanner movie={featuredMovie} onOpen={handleOpenMovie} />
+                <HeroBanner
+                  movie={featuredMovie}
+                  trailer={featuredTrailerVideo}
+                  onOpen={handleOpenMovie}
+                />
               )}
 
               <section aria-labelledby="movies-heading" className="mt-12">
@@ -1101,7 +1388,7 @@ export default function App() {
                     <EmptyState
                       kind="movies"
                       title="No movies match your filters"
-                      description="Try changing the year, genre or rating, or clear the filters to see more movies."
+                      description="Try changing the year, genre, country or rating, or clear the filters to see more movies."
                     />
                   )}
 
@@ -1298,13 +1585,28 @@ export default function App() {
 
             {movieDetailsStatus.state === 'ready' && (
               <article className="mt-6 overflow-hidden rounded-2xl border border-line/70 bg-card shadow-card">
-                <div className="relative h-48 w-full sm:h-72 lg:h-80">
-                  {movieDetailsStatus.movie.backdropUrl ? (
+                <div
+                  ref={detailsMediaRef}
+                  className="relative h-56 w-full sm:h-80 lg:h-96"
+                >
+                  {detailsBackdropTrailer && detailsMediaInView ? (
+                    <TrailerBackdrop
+                      title={movieDetailsStatus.movie.title}
+                      trailer={detailsBackdropTrailer}
+                    />
+                  ) : movieDetailsStatus.movie.backdropUrl ? (
                     <img
                       src={movieDetailsStatus.movie.backdropUrl}
                       alt={`${movieDetailsStatus.movie.title} backdrop`}
                       loading="lazy"
                       className="h-full w-full object-cover"
+                    />
+                  ) : movieDetailsStatus.movie.posterUrl ? (
+                    <img
+                      src={movieDetailsStatus.movie.posterUrl}
+                      alt={`${movieDetailsStatus.movie.title} backdrop`}
+                      loading="lazy"
+                      className="h-full w-full scale-110 object-cover blur-sm"
                     />
                   ) : (
                     <div className="h-full w-full bg-gradient-to-br from-raised via-card to-graphite-deep" />
@@ -1406,6 +1708,15 @@ export default function App() {
 
                       <div className="mt-8">
                         <h3 className="text-xs font-semibold tracking-[0.2em] text-muted uppercase">
+                          Country
+                        </h3>
+                        <p className="mt-2 text-base font-medium text-ink">
+                          {formatCountryList(movieDetailsStatus.movie.productionCountries)}
+                        </p>
+                      </div>
+
+                      <div className="mt-8">
+                        <h3 className="text-xs font-semibold tracking-[0.2em] text-muted uppercase">
                           Cast
                         </h3>
                         <CastList cast={movieDetailsStatus.movie.cast} />
@@ -1421,6 +1732,54 @@ export default function App() {
                       </div>
                     </div>
                   </div>
+                </div>
+
+                <div className="border-t border-line/70 px-5 py-8 sm:px-8">
+                  <div className="flex flex-wrap items-end justify-between gap-3">
+                    <div>
+                      <h3 className="text-xs font-semibold tracking-[0.2em] text-muted uppercase">
+                        Trailer
+                      </h3>
+                      <p className="mt-1 text-sm text-muted">
+                        Watch the trailer for {movieDetailsStatus.movie.title}.
+                      </p>
+                    </div>
+
+                    {trailerOptions.length > 1 && (
+                      <div className={FILTER_LABEL}>
+                        <label htmlFor="trailer-select">Choose trailer</label>
+                        <select
+                          id="trailer-select"
+                          value={activeTrailerKey ?? ''}
+                          onChange={(event) => setSelectedTrailerKey(event.target.value)}
+                          className={FILTER_SELECT}
+                        >
+                          {trailerOptions.map((trailer) => (
+                            <option key={trailer.key} value={trailer.key}>
+                              {trailer.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                  </div>
+
+                  {activeTrailer ? (
+                    <div className="mt-4 aspect-video w-full overflow-hidden rounded-xl border border-line/70 bg-black">
+                      <iframe
+                        key={activeTrailer.key}
+                        src={`https://www.youtube.com/embed/${activeTrailer.key}`}
+                        title={`Trailer: ${activeTrailer.name}`}
+                        className="h-full w-full"
+                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                        allowFullScreen
+                      />
+                    </div>
+                  ) : (
+                    <p className="mt-4 rounded-xl border border-dashed border-line bg-graphite-deep/50 px-5 py-8 text-center text-sm text-muted">
+                      Trailer not available.
+                    </p>
+                  )}
                 </div>
               </article>
             )}

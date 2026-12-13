@@ -20,4 +20,7 @@ test('user can browse the movie list', async ({ page }) => {
     .filter({ has: page.getByRole('heading', { level: 3, name: 'The Dark Knight' }) });
   await expect(darkKnightCard.getByText('Action · Crime · Drama')).toBeVisible();
   await expect(darkKnightCard.getByText('2h 32m')).toBeVisible();
+  await expect(
+    darkKnightCard.getByText('United States of America, United Kingdom'),
+  ).toBeVisible();
 });

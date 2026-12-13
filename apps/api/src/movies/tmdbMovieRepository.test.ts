@@ -70,6 +70,10 @@ describe('TmdbMovieRepository popular movies', () => {
           id: 278,
           title: 'The Shawshank Redemption',
           runtime: 142,
+          production_countries: [
+            { iso_3166_1: 'US', name: 'United States of America' },
+            { iso_3166_1: 'GB', name: 'United Kingdom' },
+          ],
           genres: [
             { id: 18, name: 'Drama' },
             { id: 80, name: 'Crime' },
@@ -96,6 +100,7 @@ describe('TmdbMovieRepository popular movies', () => {
           rating: 8.7,
           releaseDate: '1994-09-23',
           popularity: 120.5,
+          productionCountries: ['United States of America', 'United Kingdom'],
           genres: ['Drama', 'Crime'],
           runtime: 142,
         },
@@ -156,8 +161,17 @@ describe('TmdbMovieRepository popular movies', () => {
     expect(fetchMock.mock.calls.length).toBe(callsAfterFirstPage + 1);
 
     await repository.getMovieById(278);
-    // The details page reuses the cached details from the list enrichment.
-    expect(fetchMock.mock.calls.length).toBe(callsAfterFirstPage + 1);
+    // The details page reuses the cached details from the list enrichment and
+    // only adds the optional videos lookup.
+    expect(fetchMock.mock.calls.length).toBe(callsAfterFirstPage + 2);
+    const videosCall = fetchMock.mock.calls
+      .map(([calledInput]) => new URL(String(calledInput)))
+      .find((calledUrl) => calledUrl.pathname === '/3/movie/278/videos');
+    expect(videosCall).toBeDefined();
+
+    await repository.getMovieById(278);
+    // Videos are cached as well.
+    expect(fetchMock.mock.calls.length).toBe(callsAfterFirstPage + 2);
   });
 
   it('still returns the list when the genre list or a movie details request fails', async () => {
@@ -265,6 +279,64 @@ describe('TmdbMovieRepository popular movies', () => {
   });
 });
 
+describe('TmdbMovieRepository release years', () => {
+  it('collects the actual years from the popular catalog, newest first, and caches them', async () => {
+    const fetchMock = createFetchMock((url) => {
+      if (url.pathname !== '/3/movie/popular') {
+        return jsonResponse({ status_message: 'Not found' }, 404);
+      }
+
+      const page = Number(url.searchParams.get('page'));
+      return jsonResponse({
+        page,
+        total_pages: 5,
+        results: [
+          {
+            id: page,
+            title: `Fixture Movie ${page}`,
+            release_date: page === 1 ? '2019-05-01' : '1980-01-01',
+          },
+          { id: 100 + page, title: 'Movie without a date' },
+        ].filter((movie) => !(page === 2 && movie.id === 102)),
+      });
+    });
+    const repository = new TmdbMovieRepository({ apiKey: 'test-key', fetch: fetchMock });
+
+    await expect(repository.listReleaseYears()).resolves.toEqual([2019, 1980]);
+
+    const requestedPages = fetchMock.mock.calls.map(([input]) =>
+      new URL(String(input)).searchParams.get('page'),
+    );
+    expect(requestedPages).toEqual(['1', '2', '3', '4', '5']);
+
+    const callsAfterFirstLookup = fetchMock.mock.calls.length;
+    await repository.listReleaseYears();
+    expect(fetchMock.mock.calls.length).toBe(callsAfterFirstLookup);
+  });
+
+  it('deduplicates years and ignores invalid payloads', async () => {
+    const fetchMock = createFetchMock((url) => {
+      if (url.pathname !== '/3/movie/popular') return jsonResponse({ results: [] });
+
+      return jsonResponse({
+        page: Number(url.searchParams.get('page')),
+        total_pages: 5,
+        results: [
+          { id: 1, title: 'A', release_date: '2021-01-01' },
+          { id: 2, title: 'B', release_date: '2021-09-09' },
+          { id: 3, title: 'C', release_date: '1999-12-31' },
+          { id: 4, title: 'D', release_date: '' },
+          { id: 5, title: 'E' },
+          null,
+        ],
+      });
+    });
+    const repository = new TmdbMovieRepository({ apiKey: 'test-key', fetch: fetchMock });
+
+    await expect(repository.listReleaseYears()).resolves.toEqual([2021, 1999]);
+  });
+});
+
 describe('TmdbMovieRepository search', () => {
   it('searches TMDB by title, maps genres and passes the requested page', async () => {
     const fetchMock = createFetchMock((url) => {
@@ -339,8 +411,35 @@ describe('TmdbMovieRepository search', () => {
 });
 
 describe('TmdbMovieRepository movie details', () => {
-  it('maps details including genres, runtime, director and the first five cast members', async () => {
+  it('maps details including genres, runtime, director, countries and the first five cast members', async () => {
     const fetchMock = createFetchMock((url) => {
+      if (url.pathname === '/3/movie/155/videos') {
+        return jsonResponse({
+          id: 155,
+          results: [
+            {
+              id: 'video-1',
+              key: 'official-trailer',
+              name: 'Official Trailer',
+              site: 'YouTube',
+              type: 'Trailer',
+              official: true,
+              published_at: '2008-06-01T00:00:00.000Z',
+            },
+            {
+              id: 'video-2',
+              key: 'teaser',
+              name: 'Teaser',
+              site: 'YouTube',
+              type: 'Teaser',
+              official: false,
+            },
+            { key: 'missing-fields' },
+            null,
+          ],
+        });
+      }
+
       if (url.pathname !== '/3/movie/155') return jsonResponse({ status_message: 'Not found' }, 404);
 
       return jsonResponse({
@@ -353,6 +452,12 @@ describe('TmdbMovieRepository movie details', () => {
         vote_average: 8.52,
         popularity: 91.4,
         runtime: 152,
+        production_countries: [
+          { iso_3166_1: 'US', name: 'United States of America' },
+          { iso_3166_1: 'GB', name: 'United Kingdom' },
+          { iso_3166_1: 'US', name: 'United States of America' },
+          { iso_3166_1: '', name: '  ' },
+        ],
         genres: [
           { id: 28, name: 'Action' },
           { id: 80, name: 'Crime' },
@@ -392,21 +497,42 @@ describe('TmdbMovieRepository movie details', () => {
       rating: 8.5,
       releaseDate: '2008-07-16',
       popularity: 91.4,
+      productionCountries: ['United States of America', 'United Kingdom'],
       genres: ['Action', 'Crime'],
       runtime: 152,
       director: 'Christopher Nolan',
       cast: ['Actor One', 'Actor Two', 'Actor Three', 'Actor Four', 'Actor Five'],
+      videos: [
+        {
+          id: 'video-1',
+          key: 'official-trailer',
+          name: 'Official Trailer',
+          site: 'YouTube',
+          type: 'Trailer',
+          official: true,
+          publishedAt: '2008-06-01T00:00:00.000Z',
+        },
+        {
+          id: 'video-2',
+          key: 'teaser',
+          name: 'Teaser',
+          site: 'YouTube',
+          type: 'Teaser',
+          official: false,
+          publishedAt: null,
+        },
+      ],
     });
 
-    const [input] = fetchMock.mock.calls[0];
-    const url = new URL(String(input));
-    expect(url.pathname).toBe('/3/movie/155');
-    expect(url.searchParams.get('language')).toBe('en-US');
-    expect(url.searchParams.get('append_to_response')).toBe('credits');
+    const detailsCall = fetchMock.mock.calls
+      .map(([input]) => new URL(String(input)))
+      .find((url) => url.pathname === '/3/movie/155');
+    expect(detailsCall?.searchParams.get('language')).toBe('en-US');
+    expect(detailsCall?.searchParams.get('append_to_response')).toBe('credits');
 
-    // The second call is served from the details cache.
+    // The second call is served from the details and videos caches.
     await repository.getMovieById(155);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it('omits director and cast when TMDB returns no credits', async () => {

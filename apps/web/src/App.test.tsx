@@ -83,15 +83,17 @@ describe('App', () => {
   });
 
   it('shows an error and retries loading movies', async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(new Response(JSON.stringify({ error: 'Failed' }), { status: 500 }))
-      .mockResolvedValueOnce(
-        new Response(JSON.stringify({ movies }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        }),
-      );
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/movies/years') return Promise.resolve(jsonResponse({ years: [] }));
+      if (url === '/api/movies') {
+        const movieCalls = fetchMock.mock.calls.filter(([called]) => String(called) === '/api/movies');
+        return movieCalls.length === 1
+          ? Promise.resolve(jsonResponse({ error: 'Failed' }, 500))
+          : Promise.resolve(jsonResponse({ movies }));
+      }
+      return Promise.resolve(jsonResponse({ error: 'Not found' }, 404));
+    });
     vi.stubGlobal('fetch', fetchMock);
 
     render(<App />);
@@ -102,7 +104,9 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
 
     expect(await screen.findByRole('heading', { name: 'The Matrix' })).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(
+      fetchMock.mock.calls.filter(([called]) => String(called) === '/api/movies'),
+    ).toHaveLength(2);
   });
 });
 
@@ -161,11 +165,21 @@ describe('App live search by title', () => {
   });
 
   it('shows an error and retries the same search', async () => {
-    const fetchMock = vi
-      .fn()
-      .mockResolvedValueOnce(jsonResponse({ movies }))
-      .mockResolvedValueOnce(jsonResponse({ error: 'Failed' }, 500))
-      .mockResolvedValueOnce(jsonResponse({ movies: [movies[0]] }));
+    const searchCalls: string[] = [];
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/movies/years') return Promise.resolve(jsonResponse({ years: [] }));
+      if (url === '/api/movies') return Promise.resolve(jsonResponse({ movies }));
+      if (url === '/api/movies?search=matrix') {
+        searchCalls.push(url);
+        return Promise.resolve(
+          searchCalls.length === 1
+            ? jsonResponse({ error: 'Failed' }, 500)
+            : jsonResponse({ movies: [movies[0]] }),
+        );
+      }
+      return Promise.resolve(jsonResponse({ error: 'Not found' }, 404));
+    });
     vi.stubGlobal('fetch', fetchMock);
 
     render(<App />);
@@ -275,7 +289,7 @@ describe('App movie details', () => {
     expect(screen.getByText('Unknown')).toBeInTheDocument();
     expect(screen.getByText('Not rated')).toBeInTheDocument();
     expect(screen.getByText('No overview available.')).toBeInTheDocument();
-    expect(screen.getByText('Not available')).toBeInTheDocument();
+    expect(screen.getAllByText('Not available').length).toBeGreaterThan(0);
     expect(screen.getByText('No cast information available.')).toBeInTheDocument();
     expect(screen.getAllByText('No poster').length).toBeGreaterThan(0);
 
@@ -363,6 +377,123 @@ describe('App movie metadata', () => {
     for (const actor of details.cast) {
       expect(screen.getByText(actor)).toBeInTheDocument();
     }
+  });
+
+  it('shows production countries on movie cards', async () => {
+    const movieWithCountry = {
+      ...movies[0],
+      productionCountries: ['United States of America', 'United Kingdom'],
+    };
+    mockMoviesFetch(jsonResponse({ movies: [movieWithCountry] }));
+
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'The Matrix' })).toBeInTheDocument();
+    expect(
+      screen.getByText('United States of America, United Kingdom'),
+    ).toBeInTheDocument();
+  });
+
+  it('shows production countries and a trailer player in movie details', async () => {
+    const details = {
+      ...movies[0],
+      productionCountries: ['United States of America', 'United Kingdom'],
+      videos: [
+        {
+          id: 'video-1',
+          key: 'official-trailer',
+          name: 'Official Trailer',
+          site: 'YouTube',
+          type: 'Trailer',
+          official: true,
+          publishedAt: null,
+        },
+        {
+          id: 'video-2',
+          key: 'teaser',
+          name: 'Teaser',
+          site: 'YouTube',
+          type: 'Teaser',
+          official: true,
+          publishedAt: null,
+        },
+      ],
+    };
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/movies') return Promise.resolve(jsonResponse({ movies }));
+      if (url === '/api/movies/years') return Promise.resolve(jsonResponse({ years: [] }));
+      if (url === '/api/movies/1') return Promise.resolve(jsonResponse({ movie: details }));
+      return Promise.resolve(jsonResponse({ error: 'Not found' }, 404));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'View details for The Matrix' }));
+
+    expect(await screen.findByRole('heading', { name: 'The Matrix', level: 2 })).toBeInTheDocument();
+    expect(screen.getByText('Country')).toBeInTheDocument();
+    expect(
+      screen.getByText('United States of America, United Kingdom'),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText('Choose trailer')).toBeInTheDocument();
+    expect(
+      screen.getByTitle('Trailer: Official Trailer'),
+    ).toHaveAttribute('src', 'https://www.youtube.com/embed/official-trailer');
+  });
+
+  it('shows a trailer unavailable message when no trailer exists', async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/movies') return Promise.resolve(jsonResponse({ movies }));
+      if (url === '/api/movies/years') return Promise.resolve(jsonResponse({ years: [] }));
+      if (url === '/api/movies/1') {
+        return Promise.resolve(jsonResponse({ movie: { ...movies[0], videos: [] } }));
+      }
+      return Promise.resolve(jsonResponse({ error: 'Not found' }, 404));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'View details for The Matrix' }));
+
+    expect(await screen.findByText('Trailer not available.')).toBeInTheDocument();
+  });
+
+  it('plays the featured movie trailer as the Discover banner background', async () => {
+    const featured = {
+      ...movies[0],
+      backdropUrl: 'https://example.com/matrix-backdrop.jpg',
+      videos: [
+        {
+          id: 'video-1',
+          key: 'official-trailer',
+          name: 'Official Trailer',
+          site: 'YouTube',
+          type: 'Trailer',
+          official: true,
+          publishedAt: null,
+        },
+      ],
+    };
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/movies') return Promise.resolve(jsonResponse({ movies: [featured] }));
+      if (url === '/api/movies/years') return Promise.resolve(jsonResponse({ years: [] }));
+      if (url === '/api/movies/1') return Promise.resolve(jsonResponse({ movie: featured }));
+      return Promise.resolve(jsonResponse({ error: 'Not found' }, 404));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'The Matrix' })).toBeInTheDocument();
+    const background = await screen.findByTitle('The Matrix trailer background');
+    expect(background.getAttribute('src')).toContain('official-trailer');
+    expect(background.getAttribute('src')).toContain('autoplay=1');
+    expect(background.getAttribute('src')).toContain('mute=1');
   });
 
   it('loads metadata for Watchlist snapshots saved before genres and runtime existed', async () => {
@@ -771,10 +902,11 @@ describe('App filters and sorting', () => {
       releaseYear: 2008,
       posterUrl: null,
       overview: 'Action from 2008.',
-      rating: 8.5,
+      rating: 5.5,
       popularity: 100,
       releaseDate: '2008-07-16',
       genres: ['Action'],
+      productionCountries: ['United States of America'],
     },
     {
       id: 12,
@@ -782,10 +914,11 @@ describe('App filters and sorting', () => {
       releaseYear: 2022,
       posterUrl: null,
       overview: 'Drama from 2022.',
-      rating: 7.2,
+      rating: 4.5,
       popularity: 200,
       releaseDate: '2022-03-24',
       genres: ['Drama'],
+      productionCountries: ['United Kingdom'],
     },
     {
       id: 13,
@@ -793,10 +926,11 @@ describe('App filters and sorting', () => {
       releaseYear: 2022,
       posterUrl: null,
       overview: 'Action and Drama from 2022.',
-      rating: 6.5,
+      rating: 3.5,
       popularity: 300,
       releaseDate: '2022-01-01',
       genres: ['Action', 'Drama'],
+      productionCountries: ['United States of America', 'United Kingdom'],
     },
     {
       id: 14,
@@ -808,6 +942,7 @@ describe('App filters and sorting', () => {
       popularity: 50,
       releaseDate: null,
       genres: ['Comedy'],
+      productionCountries: ['Japan'],
     },
   ];
 
@@ -823,45 +958,73 @@ describe('App filters and sorting', () => {
     await screen.findByRole('heading', { name: 'Alpha Action' });
   }
 
-  it('combines year, genre and rating filters and clears them', async () => {
+  it('combines year, genre, country and rating filters and clears them', async () => {
     await renderCatalog();
 
     fireEvent.change(screen.getByLabelText('Year'), { target: { value: '2022' } });
-    expect(visibleMovieTitles()).toEqual(['Gamma Action', 'Beta Drama']);
+    expect(visibleMovieTitles()).toEqual(['Beta Drama', 'Gamma Action']);
     expect(screen.getByText('2 movies')).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('Genre'), { target: { value: 'Action' } });
     expect(visibleMovieTitles()).toEqual(['Gamma Action']);
 
-    // Gamma Action is rated 6.5, so a 7.0+ minimum hides it.
-    fireEvent.change(screen.getByLabelText('Rating'), { target: { value: '7' } });
+    fireEvent.change(screen.getByLabelText('Country'), {
+      target: { value: 'United Kingdom' },
+    });
+    expect(visibleMovieTitles()).toEqual(['Gamma Action']);
+
+    // Gamma Action is rated 3.5, so a 4.0+ minimum hides it.
+    fireEvent.change(screen.getByLabelText('Rating'), { target: { value: '4' } });
     expect(await screen.findByText('No movies match your filters')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear Filters' }));
 
     expect(visibleMovieTitles()).toEqual([
-      'Gamma Action',
-      'Beta Drama',
       'Alpha Action',
+      'Beta Drama',
+      'Gamma Action',
       'Delta Comedy',
     ]);
     expect(screen.getByLabelText('Year')).toHaveValue('all');
     expect(screen.getByLabelText('Genre')).toHaveValue('all');
+    expect(screen.getByLabelText('Country')).toHaveValue('all');
     expect(screen.getByLabelText('Rating')).toHaveValue('all');
-    expect(screen.getByLabelText('Sort by')).toHaveValue('popularity');
+    expect(screen.getByLabelText('Sort by')).toHaveValue('rating');
   });
 
-  it('sorts by popularity, rating, release date and title', async () => {
+  it('applies every rating threshold as a minimum rating', async () => {
     await renderCatalog();
 
+    fireEvent.change(screen.getByLabelText('Rating'), { target: { value: '5' } });
+    expect(visibleMovieTitles()).toEqual(['Alpha Action']);
+
+    fireEvent.change(screen.getByLabelText('Rating'), { target: { value: '4' } });
+    expect(visibleMovieTitles()).toEqual(['Alpha Action', 'Beta Drama']);
+
+    fireEvent.change(screen.getByLabelText('Rating'), { target: { value: '3' } });
+    expect(visibleMovieTitles()).toEqual(['Alpha Action', 'Beta Drama', 'Gamma Action']);
+
+    fireEvent.change(screen.getByLabelText('Rating'), { target: { value: '2' } });
+    expect(visibleMovieTitles()).toEqual(['Alpha Action', 'Beta Drama', 'Gamma Action']);
+
+    fireEvent.change(screen.getByLabelText('Rating'), { target: { value: '1' } });
+    expect(visibleMovieTitles()).toEqual(['Alpha Action', 'Beta Drama', 'Gamma Action']);
+
+    fireEvent.change(screen.getByLabelText('Rating'), { target: { value: 'all' } });
     expect(visibleMovieTitles()).toEqual([
-      'Gamma Action',
-      'Beta Drama',
       'Alpha Action',
+      'Beta Drama',
+      'Gamma Action',
       'Delta Comedy',
     ]);
+  });
 
-    fireEvent.change(screen.getByLabelText('Sort by'), { target: { value: 'rating' } });
+  it('sorts by rating, release date and title without a popularity option', async () => {
+    await renderCatalog();
+
+    // Rating is the default sort now that popularity is no longer offered.
+    expect(screen.getByLabelText('Sort by')).toHaveValue('rating');
+    expect(screen.queryByRole('option', { name: 'Popularity' })).not.toBeInTheDocument();
     expect(visibleMovieTitles()).toEqual([
       'Alpha Action',
       'Beta Drama',

@@ -82,6 +82,15 @@ app.get('/api/movies', async (request, response) => {
   }
 });
 
+app.get('/api/movies/years', async (_request, response) => {
+  try {
+    const years = await movieService.listReleaseYears();
+    response.json({ years });
+  } catch (error) {
+    sendMovieError(response, error, 'Failed to load release years');
+  }
+});
+
 app.get('/api/movies/:id', async (request, response) => {
   const rawId = request.params.id;
   const id = Number(rawId);

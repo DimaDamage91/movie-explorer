@@ -25,6 +25,10 @@ export class MovieService {
     if (!Number.isInteger(id) || id < 1) return null;
     return this.movieRepository.getMovieById(id);
   }
+
+  async listReleaseYears(): Promise<number[]> {
+    return this.movieRepository.listReleaseYears();
+  }
 }
 
 export const movieService = new MovieService(

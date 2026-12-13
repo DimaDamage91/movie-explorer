@@ -23,14 +23,16 @@ function createRepository() {
     pageResult(),
   );
   const getMovieById = vi.fn<(id: number) => Promise<Movie | null>>(async () => movie);
+  const listReleaseYears = vi.fn<() => Promise<number[]>>(async () => [2024, 2020]);
 
   const repository: MovieRepository = {
     listMovies,
     searchMovies,
     getMovieById,
+    listReleaseYears,
   };
 
-  return { repository, listMovies, searchMovies, getMovieById };
+  return { repository, listMovies, searchMovies, getMovieById, listReleaseYears };
 }
 
 describe('MovieService', () => {
@@ -104,5 +106,23 @@ describe('MovieService getMovieById', () => {
     const service = new MovieService(repository);
 
     await expect(service.getMovieById(1)).rejects.toThrow('TMDB down');
+  });
+});
+
+describe('MovieService listReleaseYears', () => {
+  it('returns the release years from the repository', async () => {
+    const { repository, listReleaseYears } = createRepository();
+    const service = new MovieService(repository);
+
+    await expect(service.listReleaseYears()).resolves.toEqual([2024, 2020]);
+    expect(listReleaseYears).toHaveBeenCalledOnce();
+  });
+
+  it('propagates repository errors', async () => {
+    const { repository, listReleaseYears } = createRepository();
+    listReleaseYears.mockRejectedValueOnce(new Error('TMDB down'));
+    const service = new MovieService(repository);
+
+    await expect(service.listReleaseYears()).rejects.toThrow('TMDB down');
   });
 });
