@@ -15,7 +15,7 @@ function sendJson(response: ServerResponse, status: number, body: unknown) {
   response.end(JSON.stringify(body));
 }
 
-// TMDB list endpoints do not include genre names, only details does.
+// TMDB list endpoints do not include genre names or runtime, only ids.
 function toListItem(movie: TmdbFixtureMovie) {
   return {
     id: movie.id,
@@ -25,7 +25,32 @@ function toListItem(movie: TmdbFixtureMovie) {
     backdrop_path: movie.backdrop_path,
     overview: movie.overview,
     vote_average: movie.vote_average,
+    genre_ids: movie.genres.map((genre) => genre.id),
   };
+}
+
+// The details endpoint adds runtime, genre names and credits (director/cast).
+function toDetails(movie: TmdbFixtureMovie) {
+  const director = movie.director ?? 'Fixture Director';
+  const cast = movie.cast ?? ['Fixture Actor 1', 'Fixture Actor 2', 'Fixture Actor 3'];
+
+  return {
+    ...movie,
+    credits: {
+      crew: [{ id: 1, name: director, job: 'Director', department: 'Directing' }],
+      cast: cast.map((name, index) => ({ id: index + 1, name, order: index })),
+    },
+  };
+}
+
+// TMDB's /genre/movie/list response, built from the genres used by the fixtures.
+function genreListBody() {
+  const genres = new Map<number, string>();
+  for (const movie of fixtureMovies) {
+    for (const genre of movie.genres) genres.set(genre.id, genre.name);
+  }
+
+  return { genres: [...genres].map(([id, name]) => ({ id, name })) };
 }
 
 function readPage(value: string | null): number {
@@ -64,6 +89,11 @@ const server = createServer((request, response) => {
     return;
   }
 
+  if (url.pathname === '/3/genre/movie/list') {
+    sendJson(response, 200, genreListBody());
+    return;
+  }
+
   if (url.pathname === '/3/search/movie') {
     const query = (url.searchParams.get('query') ?? '').trim().toLowerCase();
     const matches =
@@ -86,7 +116,7 @@ const server = createServer((request, response) => {
       return;
     }
 
-    sendJson(response, 200, movie);
+    sendJson(response, 200, toDetails(movie));
     return;
   }
 

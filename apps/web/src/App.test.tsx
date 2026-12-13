@@ -274,6 +274,8 @@ describe('App movie details', () => {
     expect(screen.getByText('Unknown')).toBeInTheDocument();
     expect(screen.getByText('Not rated')).toBeInTheDocument();
     expect(screen.getByText('No overview available.')).toBeInTheDocument();
+    expect(screen.getByText('Not available')).toBeInTheDocument();
+    expect(screen.getByText('No cast information available.')).toBeInTheDocument();
     expect(screen.getAllByText('No poster').length).toBeGreaterThan(0);
 
     fireEvent.click(screen.getByRole('button', { name: 'Back to movies' }));
@@ -307,6 +309,159 @@ describe('App movie details', () => {
     );
     expect(screen.getByText('Action · Science Fiction')).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'The Matrix poster' })).toBeInTheDocument();
+  });
+});
+
+describe('App movie metadata', () => {
+  const movieWithMetadata = {
+    ...movies[0],
+    genres: ['Action', 'Science Fiction'],
+    runtime: 136,
+  };
+
+  it('shows genres and runtime on movie cards', async () => {
+    mockMoviesFetch(jsonResponse({ movies: [movieWithMetadata] }));
+
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'The Matrix' })).toBeInTheDocument();
+    expect(screen.getByText('Action · Science Fiction')).toBeInTheDocument();
+    expect(screen.getByText('2h 16m')).toBeInTheDocument();
+  });
+
+  it('shows the director and main cast in movie details', async () => {
+    const details = {
+      ...movieWithMetadata,
+      director: 'Lana Wachowski, Lilly Wachowski',
+      cast: [
+        'Keanu Reeves',
+        'Laurence Fishburne',
+        'Carrie-Anne Moss',
+        'Hugo Weaving',
+        'Joe Pantoliano',
+      ],
+    };
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/movies') {
+        return Promise.resolve(jsonResponse({ movies: [movieWithMetadata] }));
+      }
+      if (url === '/api/movies/1') return Promise.resolve(jsonResponse({ movie: details }));
+      return Promise.resolve(jsonResponse({ error: 'Not found' }, 404));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'View details for The Matrix' }));
+
+    expect(await screen.findByRole('heading', { name: 'The Matrix', level: 2 })).toBeInTheDocument();
+    expect(screen.getByText('Director')).toBeInTheDocument();
+    expect(screen.getByText('Lana Wachowski, Lilly Wachowski')).toBeInTheDocument();
+    expect(screen.getByRole('list', { name: 'Cast' })).toBeInTheDocument();
+    for (const actor of details.cast) {
+      expect(screen.getByText(actor)).toBeInTheDocument();
+    }
+  });
+
+  it('loads metadata for Watchlist snapshots saved before genres and runtime existed', async () => {
+    window.localStorage.setItem(
+      'movie-explorer.watchlist',
+      JSON.stringify([
+        { movieId: 1, addedAt: '2026-12-09T12:00:00.000Z', movie: movies[0] },
+        { movieId: 2, addedAt: '2026-12-09T12:01:00.000Z', movie: movies[1] },
+      ]),
+    );
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/movies/1') {
+        return Promise.resolve(
+          jsonResponse({
+            movie: {
+              ...movies[0],
+              genres: ['Action', 'Science Fiction'],
+              runtime: 136,
+            },
+          }),
+        );
+      }
+      if (url === '/api/movies/2') {
+        return Promise.resolve(
+          jsonResponse({ movie: { ...movies[1], genres: ['Drama'], runtime: 90 } }),
+        );
+      }
+      return Promise.resolve(jsonResponse({ movies }));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<App />);
+    await screen.findByRole('heading', { name: 'The Matrix' });
+    fireEvent.click(screen.getByRole('button', { name: 'Watchlist (2)' }));
+
+    expect(await screen.findByText('Action · Science Fiction')).toBeInTheDocument();
+    expect(screen.getByText('2h 16m')).toBeInTheDocument();
+    expect(await screen.findByText('Drama')).toBeInTheDocument();
+    expect(screen.getByText('1h 30m')).toBeInTheDocument();
+    expect(window.localStorage.getItem('movie-explorer.watchlist')).toContain('"runtime":136');
+    expect(
+      fetchMock.mock.calls.filter(([input]) => String(input) === '/api/movies/1'),
+    ).toHaveLength(1);
+    expect(
+      fetchMock.mock.calls.filter(([input]) => String(input) === '/api/movies/2'),
+    ).toHaveLength(1);
+  });
+
+  it('loads metadata for Watched snapshots saved before genres and runtime existed', async () => {
+    window.localStorage.setItem(
+      'movie-explorer.watched',
+      JSON.stringify([{ movieId: 1, watchedAt: '2026-12-10T12:00:00.000Z', movie: movies[0] }]),
+    );
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/movies/1') {
+        return Promise.resolve(
+          jsonResponse({
+            movie: {
+              ...movies[0],
+              genres: ['Action', 'Science Fiction'],
+              runtime: 136,
+            },
+          }),
+        );
+      }
+      return Promise.resolve(jsonResponse({ movies }));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<App />);
+    await screen.findByRole('heading', { name: 'The Matrix' });
+    fireEvent.click(screen.getByRole('button', { name: 'Watched (1)' }));
+
+    expect(await screen.findByText('Action · Science Fiction')).toBeInTheDocument();
+    expect(screen.getByText('2h 16m')).toBeInTheDocument();
+    expect(window.localStorage.getItem('movie-explorer.watched')).toContain('"runtime":136');
+  });
+
+  it('keeps Watchlist snapshots usable when metadata cannot be loaded', async () => {
+    window.localStorage.setItem(
+      'movie-explorer.watchlist',
+      JSON.stringify([{ movieId: 1, addedAt: '2026-12-09T12:00:00.000Z', movie: movies[0] }]),
+    );
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/movies/1') return Promise.resolve(jsonResponse({ error: 'Failed' }, 500));
+      return Promise.resolve(jsonResponse({ movies }));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<App />);
+    await screen.findByRole('heading', { name: 'The Matrix' });
+    fireEvent.click(screen.getByRole('button', { name: 'Watchlist (1)' }));
+
+    expect(await screen.findByRole('heading', { name: 'The Matrix' })).toBeInTheDocument();
+    expect(screen.getByText('1999')).toBeInTheDocument();
+    expect(screen.queryByText('2h 16m')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Mark The Matrix as watched' })).toBeInTheDocument();
   });
 });
 

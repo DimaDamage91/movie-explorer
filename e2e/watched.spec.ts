@@ -20,6 +20,8 @@ test('user can mark a Watchlist movie as watched and see it in Watched after rel
   await page.getByRole('button', { name: /Watched \(\d+\)/ }).click();
   await expect(page.getByRole('heading', { level: 2, name: 'Watched' })).toBeVisible();
   await expect(page.getByRole('heading', { level: 3, name: 'The Matrix' })).toBeVisible();
+  await expect(page.getByText('Science Fiction')).toBeVisible();
+  await expect(page.getByText('2h 16m')).toBeVisible();
   await expect(page.getByText(/Watched on /)).toBeVisible();
 
   await page.reload();

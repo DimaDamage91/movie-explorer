@@ -17,6 +17,8 @@ export interface Movie {
   rating: number | null;
   genres?: string[];
   runtime?: number | null;
+  director?: string | null;
+  cast?: string[];
 }
 
 export interface MoviePage {

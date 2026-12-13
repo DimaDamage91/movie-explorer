@@ -8,6 +8,12 @@ const DEFAULT_TIMEOUT_MS = 10_000;
 const MAX_TMDB_PAGE = 500;
 const POSTER_SIZE = 'w500';
 const BACKDROP_SIZE = 'w1280';
+const MAX_CAST_MEMBERS = 5;
+// TMDB lists do not include genre names or runtime. Genre names come from one
+// cached genre list, runtime from per-movie details that are cached as well.
+const GENRE_LIST_TTL_MS = 24 * 60 * 60 * 1000;
+const MOVIE_DETAILS_TTL_MS = 60 * 60 * 1000;
+const MAX_DETAILS_CONCURRENCY = 6;
 
 export type TmdbFetch = (
   input: string | URL | Request,
@@ -97,7 +103,78 @@ function mapGenres(value: unknown): string[] | undefined {
   return names;
 }
 
-function mapMovie(item: unknown, imageBaseUrl: string, fallbackId?: number): Movie | null {
+// List responses only carry genre ids; the names come from TMDB's genre list.
+function mapGenreList(payload: unknown): Map<number, string> {
+  const genres = new Map<number, string>();
+  if (!isRecord(payload) || !Array.isArray(payload.genres)) return genres;
+
+  for (const entry of payload.genres) {
+    if (!isRecord(entry)) continue;
+
+    const id = asPositiveInteger(entry.id);
+    const name = asNonEmptyString(entry.name);
+    if (id !== null && name !== null) genres.set(id, name);
+  }
+
+  return genres;
+}
+
+function mapGenreIds(value: unknown, genreNames: Map<number, string>): string[] | undefined {
+  if (!Array.isArray(value) || genreNames.size === 0) return undefined;
+
+  const names = value
+    .map((id) => (typeof id === 'number' ? genreNames.get(id) : undefined))
+    .filter((name): name is string => name !== undefined);
+
+  return names.length > 0 ? names : undefined;
+}
+
+interface MovieCredits {
+  director: string | null;
+  cast: string[];
+}
+
+function mapCredits(value: unknown): MovieCredits | undefined {
+  if (!isRecord(value)) return undefined;
+
+  const directorNames: string[] = [];
+  if (Array.isArray(value.crew)) {
+    for (const entry of value.crew) {
+      if (!isRecord(entry) || asNonEmptyString(entry.job) !== 'Director') continue;
+
+      const name = asNonEmptyString(entry.name);
+      if (name !== null && !directorNames.includes(name)) directorNames.push(name);
+    }
+  }
+
+  const castMembers: { name: string; order: number; index: number }[] = [];
+  if (Array.isArray(value.cast)) {
+    value.cast.forEach((entry, index) => {
+      if (!isRecord(entry)) return;
+
+      const name = asNonEmptyString(entry.name);
+      if (name === null) return;
+
+      const order =
+        typeof entry.order === 'number' && Number.isFinite(entry.order) ? entry.order : index;
+      castMembers.push({ name, order, index });
+    });
+  }
+
+  castMembers.sort((left, right) => left.order - right.order || left.index - right.index);
+
+  return {
+    director: directorNames.length > 0 ? directorNames.join(', ') : null,
+    cast: castMembers.slice(0, MAX_CAST_MEMBERS).map((member) => member.name),
+  };
+}
+
+function mapMovie(
+  item: unknown,
+  imageBaseUrl: string,
+  fallbackId?: number,
+  genreNames?: Map<number, string>,
+): Movie | null {
   if (!isRecord(item)) return null;
 
   const id = asPositiveInteger(item.id) ?? fallbackId ?? null;
@@ -115,7 +192,7 @@ function mapMovie(item: unknown, imageBaseUrl: string, fallbackId?: number): Mov
     rating: parseRating(item.vote_average),
   };
 
-  const genres = mapGenres(item.genres);
+  const genres = mapGenres(item.genres) ?? mapGenreIds(item.genre_ids, genreNames ?? new Map());
   if (genres !== undefined) movie.genres = genres;
 
   const runtime = parseRuntime(item.runtime);
@@ -124,19 +201,61 @@ function mapMovie(item: unknown, imageBaseUrl: string, fallbackId?: number): Mov
   return movie;
 }
 
-function mapMoviePage(payload: unknown, imageBaseUrl: string): MoviePage {
+function mapMoviePage(
+  payload: unknown,
+  imageBaseUrl: string,
+  genreNames?: Map<number, string>,
+): MoviePage {
   if (!isRecord(payload) || !Array.isArray(payload.results)) {
     throw new TmdbApiError('TMDB returned an unexpected response.');
   }
 
   const movies = payload.results
-    .map((entry) => mapMovie(entry, imageBaseUrl))
+    .map((entry) => mapMovie(entry, imageBaseUrl, undefined, genreNames))
     .filter((movie): movie is Movie => movie !== null);
 
   const page = asPositiveInteger(payload.page) ?? 1;
   const totalPages = asNonNegativeInteger(payload.total_pages) ?? page;
 
   return { movies, page, totalPages };
+}
+
+function mapMovieDetails(item: unknown, imageBaseUrl: string, fallbackId: number): Movie {
+  const movie = mapMovie(item, imageBaseUrl, fallbackId);
+  if (movie === null) {
+    throw new TmdbApiError('TMDB returned an unexpected response.');
+  }
+
+  const credits = mapCredits(isRecord(item) ? item.credits : undefined);
+  if (credits !== undefined) {
+    movie.director = credits.director;
+    movie.cast = credits.cast;
+  }
+
+  return movie;
+}
+
+// Runs the mapper for every item while keeping the number of parallel TMDB
+// requests small enough to stay well inside the provider's rate limits.
+async function mapWithConcurrency<T, R>(
+  items: T[],
+  limit: number,
+  mapper: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = new Array(items.length);
+  let nextIndex = 0;
+
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (nextIndex < items.length) {
+      const index = nextIndex++;
+      const item = items[index];
+      if (item === undefined) return;
+      results[index] = await mapper(item);
+    }
+  });
+
+  await Promise.all(workers);
+  return results;
 }
 
 function normalizePage(page: number | undefined): number {
@@ -153,6 +272,14 @@ export class TmdbMovieRepository implements MovieRepository {
   private readonly timeoutMs: number;
   private readonly fetchFn: TmdbFetch;
 
+  // Genre names and movie details are cached so that pagination, repeated
+  // searches and the details page reuse data instead of calling TMDB again.
+  private genreNames: Map<number, string> | null = null;
+  private genreNamesExpiresAt = 0;
+  private pendingGenreNames: Promise<Map<number, string>> | null = null;
+  private readonly movieCache = new Map<number, { movie: Movie | null; expiresAt: number }>();
+  private readonly pendingMovies = new Map<number, Promise<Movie | null>>();
+
   constructor(options: TmdbMovieRepositoryOptions = {}) {
     this.apiKey = options.apiKey;
     this.accessToken = options.accessToken;
@@ -168,7 +295,8 @@ export class TmdbMovieRepository implements MovieRepository {
       page: String(normalizePage(page)),
     });
 
-    return mapMoviePage(payload, this.imageBaseUrl);
+    const genreNames = await this.loadGenreNames();
+    return this.enrichPage(mapMoviePage(payload, this.imageBaseUrl, genreNames));
   }
 
   async searchMovies(query: string, page = 1): Promise<MoviePage> {
@@ -181,24 +309,94 @@ export class TmdbMovieRepository implements MovieRepository {
       include_adult: 'false',
     });
 
-    return mapMoviePage(payload, this.imageBaseUrl);
+    const genreNames = await this.loadGenreNames();
+    return this.enrichPage(mapMoviePage(payload, this.imageBaseUrl, genreNames));
   }
 
   async getMovieById(id: number): Promise<Movie | null> {
     if (!Number.isInteger(id) || id < 1) return null;
+    return this.loadMovieDetails(id);
+  }
 
-    const payload = await this.request(`movie/${id}`, {}, true);
-    if (payload === null) return null;
+  // TMDB list responses have genre ids and no runtime. Each movie's runtime is
+  // looked up once (cached) so every card can show genres and runtime.
+  private async enrichPage(page: MoviePage): Promise<MoviePage> {
+    if (page.movies.length === 0) return page;
 
-    const movie = mapMovie(payload, this.imageBaseUrl, id);
-    if (movie === null) {
-      throw new TmdbApiError('TMDB returned an unexpected response.');
+    const movies = await mapWithConcurrency(
+      page.movies,
+      MAX_DETAILS_CONCURRENCY,
+      async (movie) => {
+        if (movie.runtime !== undefined) return movie;
+
+        try {
+          const details = await this.loadMovieDetails(movie.id);
+          if (details === null) return movie;
+
+          return {
+            ...movie,
+            genres: details.genres ?? movie.genres,
+            runtime: details.runtime ?? movie.runtime,
+          };
+        } catch {
+          // A single unavailable movie must not break the whole page.
+          return movie;
+        }
+      },
+    );
+
+    return { ...page, movies };
+  }
+
+  private async loadGenreNames(): Promise<Map<number, string>> {
+    const now = Date.now();
+    if (this.genreNames !== null && now < this.genreNamesExpiresAt) return this.genreNames;
+    if (this.pendingGenreNames !== null) return this.pendingGenreNames;
+
+    const pending = this.request('genre/movie/list', {})
+      .then((payload) => {
+        const genres = mapGenreList(payload);
+        this.genreNames = genres;
+        this.genreNamesExpiresAt = Date.now() + GENRE_LIST_TTL_MS;
+        return genres;
+      })
+      // Genre names are a nice-to-have; a failure must not break movie lists.
+      .catch(() => new Map<number, string>())
+      .finally(() => {
+        this.pendingGenreNames = null;
+      });
+
+    this.pendingGenreNames = pending;
+    return pending;
+  }
+
+  private loadMovieDetails(id: number): Promise<Movie | null> {
+    const cached = this.movieCache.get(id);
+    if (cached !== undefined && Date.now() < cached.expiresAt) {
+      return Promise.resolve(cached.movie);
     }
 
-    const genres = mapGenres(isRecord(payload) ? payload.genres : undefined);
-    if (genres !== undefined) movie.genres = genres;
+    const pending = this.pendingMovies.get(id);
+    if (pending !== undefined) return pending;
 
-    return movie;
+    const request = this.request(`movie/${id}`, { append_to_response: 'credits' }, true)
+      .then((payload) => {
+        if (payload === null) {
+          // Remember missing movies so a page with unknown ids does not keep asking.
+          this.movieCache.set(id, { movie: null, expiresAt: Date.now() + MOVIE_DETAILS_TTL_MS });
+          return null;
+        }
+
+        const movie = mapMovieDetails(payload, this.imageBaseUrl, id);
+        this.movieCache.set(id, { movie, expiresAt: Date.now() + MOVIE_DETAILS_TTL_MS });
+        return movie;
+      })
+      .finally(() => {
+        this.pendingMovies.delete(id);
+      });
+
+    this.pendingMovies.set(id, request);
+    return request;
   }
 
   private async request(

@@ -10,7 +10,10 @@ export interface TmdbFixtureMovie {
   backdrop_path: string | null;
   overview: string;
   vote_average: number;
+  runtime: number;
   genres: { id: number; name: string }[];
+  director?: string;
+  cast?: string[];
 }
 
 export const fixtureMovies: TmdbFixtureMovie[] = [
@@ -23,6 +26,7 @@ export const fixtureMovies: TmdbFixtureMovie[] = [
     overview:
       'Imprisoned in the 1940s for the double murder of his wife and her lover, upstanding banker Andy Dufresne begins a new life at the Shawshank prison.',
     vote_average: 8.7,
+    runtime: 142,
     genres: [{ id: 18, name: 'Drama' }],
   },
   {
@@ -34,6 +38,7 @@ export const fixtureMovies: TmdbFixtureMovie[] = [
     overview:
       'Spanning the years 1945 to 1955, a chronicle of the fictional Italian-American Corleone crime family.',
     vote_average: 8.7,
+    runtime: 175,
     genres: [{ id: 18, name: 'Drama' }, { id: 80, name: 'Crime' }],
   },
   {
@@ -45,6 +50,16 @@ export const fixtureMovies: TmdbFixtureMovie[] = [
     overview:
       'Batman raises the stakes in his war on crime. With the help of Lt. Jim Gordon and District Attorney Harvey Dent, Batman sets out to dismantle the remaining criminal organizations that plague the streets.',
     vote_average: 8.5,
+    runtime: 152,
+    director: 'Christopher Nolan',
+    cast: [
+      'Christian Bale',
+      'Heath Ledger',
+      'Aaron Eckhart',
+      'Michael Caine',
+      'Maggie Gyllenhaal',
+      'Gary Oldman',
+    ],
     genres: [
       { id: 28, name: 'Action' },
       { id: 80, name: 'Crime' },
@@ -59,6 +74,7 @@ export const fixtureMovies: TmdbFixtureMovie[] = [
     backdrop_path: '/backdrops/27205.jpg',
     overview: 'Cobb, a skilled thief who commits corporate espionage by infiltrating the subconscious of his targets.',
     vote_average: 8.4,
+    runtime: 148,
     genres: [{ id: 878, name: 'Science Fiction' }],
   },
   {
@@ -69,6 +85,7 @@ export const fixtureMovies: TmdbFixtureMovie[] = [
     backdrop_path: '/backdrops/129.jpg',
     overview: 'A young girl, Chihiro, becomes trapped in a strange new world of spirits.',
     vote_average: 8.5,
+    runtime: 125,
     genres: [{ id: 16, name: 'Animation' }, { id: 14, name: 'Fantasy' }],
   },
   {
@@ -79,6 +96,7 @@ export const fixtureMovies: TmdbFixtureMovie[] = [
     backdrop_path: null,
     overview: 'A burger-loving hit man and his philosophical partner converge in this sprawling crime caper.',
     vote_average: 8.5,
+    runtime: 154,
     genres: [{ id: 80, name: 'Crime' }],
   },
   {
@@ -90,6 +108,15 @@ export const fixtureMovies: TmdbFixtureMovie[] = [
     overview:
       'A computer hacker learns from mysterious rebels about the true nature of his reality and his role in the war against its controllers.',
     vote_average: 8.2,
+    runtime: 136,
+    director: 'Lana Wachowski, Lilly Wachowski',
+    cast: [
+      'Keanu Reeves',
+      'Laurence Fishburne',
+      'Carrie-Anne Moss',
+      'Hugo Weaving',
+      'Joe Pantoliano',
+    ],
     genres: [{ id: 878, name: 'Science Fiction' }],
   },
   {
@@ -100,6 +127,7 @@ export const fixtureMovies: TmdbFixtureMovie[] = [
     backdrop_path: '/backdrops/13.jpg',
     overview: 'A man with a low IQ has accomplished great things in his life and been present during significant historic events.',
     vote_average: 8.5,
+    runtime: 142,
     genres: [{ id: 18, name: 'Drama' }],
   },
   {
@@ -110,6 +138,7 @@ export const fixtureMovies: TmdbFixtureMovie[] = [
     backdrop_path: '/backdrops/157336.jpg',
     overview: 'A group of explorers make use of a newly discovered wormhole to surpass the limitations on human space travel.',
     vote_average: 8.5,
+    runtime: 169,
     genres: [{ id: 878, name: 'Science Fiction' }],
   },
   {
@@ -120,6 +149,7 @@ export const fixtureMovies: TmdbFixtureMovie[] = [
     backdrop_path: '/backdrops/120.jpg',
     overview: 'Young hobbit Frodo Baggins must leave his home in order to keep a mysterious ring from falling into the hands of its evil creator.',
     vote_average: 8.4,
+    runtime: 179,
     genres: [{ id: 12, name: 'Adventure' }, { id: 14, name: 'Fantasy' }],
   },
   {
@@ -130,6 +160,7 @@ export const fixtureMovies: TmdbFixtureMovie[] = [
     backdrop_path: '/backdrops/496243.jpg',
     overview: 'All unemployed, Ki-taek and his family take peculiar interest in the wealthy Park family.',
     vote_average: 8.5,
+    runtime: 133,
     genres: [{ id: 18, name: 'Drama' }, { id: 53, name: 'Thriller' }],
   },
   {
@@ -140,6 +171,7 @@ export const fixtureMovies: TmdbFixtureMovie[] = [
     backdrop_path: '/backdrops/76341.jpg',
     overview: 'In a post-apocalyptic wasteland, Max teams up with a mysterious woman, Furiosa.',
     vote_average: 7.6,
+    runtime: 120,
     genres: [{ id: 28, name: 'Action' }],
   },
   {
@@ -150,6 +182,7 @@ export const fixtureMovies: TmdbFixtureMovie[] = [
     backdrop_path: '/backdrops/862.jpg',
     overview: "Led by Woody, Andy's toys live happily in his room until Andy's birthday brings Buzz Lightyear onto the scene.",
     vote_average: 8.0,
+    runtime: 81,
     genres: [{ id: 16, name: 'Animation' }],
   },
   {
@@ -160,6 +193,7 @@ export const fixtureMovies: TmdbFixtureMovie[] = [
     backdrop_path: '/backdrops/597.jpg',
     overview: 'A seventeen-year-old aristocrat falls in love with a kind but poor artist aboard the ill-fated R.M.S. Titanic.',
     vote_average: 7.9,
+    runtime: 194,
     genres: [{ id: 18, name: 'Drama' }, { id: 10749, name: 'Romance' }],
   },
   {
@@ -170,6 +204,7 @@ export const fixtureMovies: TmdbFixtureMovie[] = [
     backdrop_path: '/backdrops/348.jpg',
     overview: 'During its return to Earth, the commercial spaceship Nostromo intercepts a distress signal from a distant planet.',
     vote_average: 8.2,
+    runtime: 117,
     genres: [{ id: 27, name: 'Horror' }, { id: 878, name: 'Science Fiction' }],
   },
   {
@@ -180,6 +215,7 @@ export const fixtureMovies: TmdbFixtureMovie[] = [
     backdrop_path: '/backdrops/419430.jpg',
     overview: 'Chris and his girlfriend Rose go upstate to visit her parents for the weekend.',
     vote_average: 7.6,
+    runtime: 104,
     genres: [{ id: 27, name: 'Horror' }, { id: 53, name: 'Thriller' }],
   },
   {
@@ -190,6 +226,7 @@ export const fixtureMovies: TmdbFixtureMovie[] = [
     backdrop_path: '/backdrops/120467.jpg',
     overview: 'A legendary concierge at a famous European hotel between the wars and his friendship with a young employee.',
     vote_average: 8.1,
+    runtime: 99,
     genres: [{ id: 35, name: 'Comedy' }, { id: 18, name: 'Drama' }],
   },
   {
@@ -200,6 +237,7 @@ export const fixtureMovies: TmdbFixtureMovie[] = [
     backdrop_path: '/backdrops/313369.jpg',
     overview: 'Mia, an aspiring actress, and Sebastian, a jazz musician, navigate love and success in Los Angeles.',
     vote_average: 7.9,
+    runtime: 128,
     genres: [{ id: 35, name: 'Comedy' }, { id: 18, name: 'Drama' }],
   },
   {
@@ -210,6 +248,7 @@ export const fixtureMovies: TmdbFixtureMovie[] = [
     backdrop_path: '/backdrops/98.jpg',
     overview: 'After the death of Emperor Marcus Aurelius, his devious son takes power and demotes Maximus.',
     vote_average: 8.2,
+    runtime: 155,
     genres: [{ id: 28, name: 'Action' }],
   },
   {
@@ -220,6 +259,7 @@ export const fixtureMovies: TmdbFixtureMovie[] = [
     backdrop_path: '/backdrops/545611.jpg',
     overview: 'An aging Chinese immigrant is swept up in an insane adventure through the multiverse.',
     vote_average: 7.7,
+    runtime: 139,
     genres: [{ id: 878, name: 'Science Fiction' }],
   },
   {
@@ -230,6 +270,7 @@ export const fixtureMovies: TmdbFixtureMovie[] = [
     backdrop_path: '/backdrops/693134.jpg',
     overview: 'Paul Atreides unites with Chani and the Fremen while seeking revenge against the conspirators who destroyed his family.',
     vote_average: 8.2,
+    runtime: 166,
     genres: [{ id: 878, name: 'Science Fiction' }],
   },
   {
@@ -240,6 +281,7 @@ export const fixtureMovies: TmdbFixtureMovie[] = [
     backdrop_path: '/backdrops/872585.jpg',
     overview: 'The story of American scientist J. Robert Oppenheimer and his role in the development of the atomic bomb.',
     vote_average: 8.1,
+    runtime: 181,
     genres: [{ id: 18, name: 'Drama' }],
   },
   {
@@ -250,6 +292,7 @@ export const fixtureMovies: TmdbFixtureMovie[] = [
     backdrop_path: '/backdrops/346698.jpg',
     overview: 'Barbie and Ken are having the time of their lives in the colorful and seemingly perfect world of Barbie Land.',
     vote_average: 7.0,
+    runtime: 114,
     genres: [{ id: 35, name: 'Comedy' }],
   },
 ];

@@ -11,6 +11,11 @@ test('user can open movie details and go back to the list', async ({ page }) => 
   await expect(page.getByText('8.5/10')).toBeVisible();
   await expect(page.getByText(/Batman raises the stakes/)).toBeVisible();
   await expect(page.getByRole('img', { name: 'The Dark Knight poster' })).toBeVisible();
+  await expect(page.getByText('Director')).toBeVisible();
+  await expect(page.getByText('Christopher Nolan')).toBeVisible();
+  await expect(page.getByRole('list', { name: 'Cast' })).toBeVisible();
+  await expect(page.getByText('Christian Bale')).toBeVisible();
+  await expect(page.getByText('Heath Ledger')).toBeVisible();
   await expect(page.getByRole('heading', { level: 2, name: 'Movies' })).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Back to movies' }).click();

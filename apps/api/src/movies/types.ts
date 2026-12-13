@@ -7,10 +7,13 @@ export interface Movie {
   backdropUrl?: string | null;
   overview: string;
   rating: number | null;
-  // Genres are only available from the movie details endpoint, not from list responses.
+  // List responses map TMDB genre ids to names; details responses include them directly.
   genres?: string[];
-  // Runtime is only available from the movie details endpoint, in whole minutes.
+  // Runtime in whole minutes, from the movie details endpoint.
   runtime?: number | null;
+  // Director and main cast are only available from the movie details endpoint.
+  director?: string | null;
+  cast?: string[];
 }
 
 export interface MoviePage {

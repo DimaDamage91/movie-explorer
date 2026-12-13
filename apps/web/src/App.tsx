@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { fetchMovieDetails, fetchMovies, type Movie } from './api.ts';
 import {
   addToWatchlist,
@@ -66,6 +66,110 @@ function formatOverview(overview: string): string {
   return trimmed === '' ? 'No overview available.' : trimmed;
 }
 
+function formatDirector(director: string | null | undefined): string {
+  const trimmed = director?.trim() ?? '';
+  return trimmed === '' ? 'Not available' : trimmed;
+}
+
+function formatCast(cast: string[] | undefined): string[] {
+  if (!cast) return [];
+  return cast.map((member) => member.trim()).filter((member) => member !== '');
+}
+
+// Older Watchlist/Watched snapshots were saved before genres and runtime were
+// stored, so those entries get their metadata loaded once from the API.
+function needsMovieMetadata(movie: Movie): boolean {
+  return (
+    movie.genres === undefined ||
+    movie.genres.length === 0 ||
+    movie.runtime === undefined ||
+    movie.runtime === null
+  );
+}
+
+function mergeMovieMetadata(movie: Movie, details: Movie | null | undefined): Movie {
+  // Ignore unexpected payloads, for example an error body without a movie.
+  if (!details || typeof details.id !== 'number' || details.id !== movie.id) return movie;
+
+  const genres = details.genres ?? movie.genres;
+  const runtime = details.runtime ?? movie.runtime;
+  const director = details.director ?? movie.director;
+  const cast = details.cast ?? movie.cast;
+
+  if (
+    genres === movie.genres &&
+    runtime === movie.runtime &&
+    director === movie.director &&
+    cast === movie.cast
+  ) {
+    return movie;
+  }
+
+  return { ...movie, genres, runtime, director, cast };
+}
+
+function mergeEntryMetadata<T extends WatchlistEntry | WatchedEntry>(
+  entries: T[],
+  details: Movie | null | undefined,
+): T[] {
+  if (!details || typeof details.id !== 'number') return entries;
+
+  let changed = false;
+
+  const next = entries.map((entry) => {
+    if (entry.movieId !== details.id) return entry;
+
+    const movie = mergeMovieMetadata(entry.movie, details);
+    if (movie === entry.movie) return entry;
+
+    changed = true;
+    return { ...entry, movie };
+  });
+
+  return changed ? next : entries;
+}
+
+// Genres and runtime on the movie cards use the same formatting everywhere.
+function MovieCardMeta({ movie, className = '' }: { movie: Movie; className?: string }) {
+  const values = [formatGenres(movie.genres), formatRuntime(movie.runtime)].filter(
+    (value): value is string => Boolean(value),
+  );
+
+  if (values.length === 0) return null;
+
+  return (
+    <p className={`text-sm text-slate-300 ${className}`}>
+      {values.map((value, index) => (
+        <span key={`${value}-${index}`}>
+          {index > 0 && <span className="mx-2 text-slate-500">•</span>}
+          <span className={index === 0 ? 'font-medium text-amber-100' : undefined}>{value}</span>
+        </span>
+      ))}
+    </p>
+  );
+}
+
+function CastList({ cast }: { cast: string[] | undefined }) {
+  const members = formatCast(cast);
+
+  if (members.length === 0) {
+    return <p className="mt-2 text-base text-slate-300">No cast information available.</p>;
+  }
+
+  return (
+    <ul aria-label="Cast" className="mt-3 flex flex-wrap gap-2">
+      {members.map((member) => (
+        <li
+          key={member}
+          className="rounded-full border border-slate-700 bg-slate-800 px-3 py-1 text-sm text-slate-200"
+        >
+          {member}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 type View = 'movies' | 'watchlist' | 'watched';
 
 function formatWatchedDate(watchedAt: string): string {
@@ -94,6 +198,12 @@ export default function App() {
 
   const [watchlistEntries, setWatchlistEntries] = useState<WatchlistEntry[]>(() => loadWatchlist());
   const [watchedEntries, setWatchedEntries] = useState<WatchedEntry[]>(() => loadWatched());
+  // Movie ids that were already looked up, so a failed lookup is not retried on
+  // every render and switching views does not send duplicate requests.
+  const attemptedMetadata = useRef<Set<number>>(new Set());
+  // One controller for all metadata lookups, cancelled only when the app unmounts
+  // so a state update cannot cancel sibling requests.
+  const metadataController = useRef<AbortController | null>(null);
 
   useEffect(() => {
     saveWatchlist(watchlistEntries);
@@ -159,6 +269,44 @@ export default function App() {
 
     return () => controller.abort();
   }, [selectedMovieId, detailsReloadToken]);
+
+  // Snapshots saved before genres and runtime existed are completed once, then
+  // saved back so the cards (and future reloads) show the same metadata.
+  useEffect(() => {
+    if (view === 'movies') return;
+
+    const entries = view === 'watchlist' ? watchlistEntries : watchedEntries;
+    const missingIds = [
+      ...new Set(
+        entries
+          .filter((entry) => needsMovieMetadata(entry.movie))
+          .map((entry) => entry.movieId),
+      ),
+    ].filter((movieId) => !attemptedMetadata.current.has(movieId));
+
+    if (missingIds.length === 0) return;
+
+    metadataController.current ??= new AbortController();
+    const signal = metadataController.current.signal;
+
+    for (const movieId of missingIds) {
+      attemptedMetadata.current.add(movieId);
+
+      fetchMovieDetails(movieId, signal)
+        .then((details) => {
+          if (signal.aborted) return;
+          setWatchlistEntries((current) => mergeEntryMetadata(current, details));
+          setWatchedEntries((current) => mergeEntryMetadata(current, details));
+        })
+        .catch(() => {
+          // The snapshot keeps working without the optional metadata.
+        });
+    }
+  }, [view, watchlistEntries, watchedEntries]);
+
+  useEffect(() => {
+    return () => metadataController.current?.abort();
+  }, []);
 
   function handleAddToWatchlist(movie: Movie) {
     if (isWatched(watchedEntries, movie.id)) return;
@@ -403,6 +551,7 @@ export default function App() {
                               <p className="mt-1 text-sm text-slate-400">
                                 {formatReleaseYear(movie.releaseYear)}
                               </p>
+                              <MovieCardMeta movie={movie} className="mt-2" />
                             </div>
                           </button>
                           <div className="border-t border-slate-800 px-4 py-3">
@@ -854,6 +1003,12 @@ export default function App() {
                           </dd>
                         </div>
                       )}
+                      <div className="sm:col-span-2">
+                        <dt className="text-sm font-medium text-slate-400">Director</dt>
+                        <dd className="mt-1 text-base text-slate-100">
+                          {formatDirector(movieDetailsStatus.movie.director)}
+                        </dd>
+                      </div>
                     </dl>
 
                     <div className="mt-8">
@@ -861,6 +1016,11 @@ export default function App() {
                       <p className="mt-2 max-w-3xl text-base leading-7 text-slate-200">
                         {formatOverview(movieDetailsStatus.movie.overview)}
                       </p>
+                    </div>
+
+                    <div className="mt-8">
+                      <h3 className="text-sm font-medium text-slate-400">Cast</h3>
+                      <CastList cast={movieDetailsStatus.movie.cast} />
                     </div>
                   </div>
                 </div>

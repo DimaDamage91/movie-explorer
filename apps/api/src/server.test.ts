@@ -199,6 +199,22 @@ describe('GET /api/movies/:id', () => {
     expect(response.body).toEqual({ error: 'Movie not found' });
   });
 
+  it('responds with genres, runtime, director and cast for movie details', async () => {
+    const movieWithCredits: Movie = {
+      ...sampleMovie,
+      genres: ['Action', 'Crime', 'Drama'],
+      runtime: 152,
+      director: 'Christopher Nolan',
+      cast: ['Christian Bale', 'Heath Ledger'],
+    };
+    vi.spyOn(movieService, 'getMovieById').mockResolvedValueOnce(movieWithCredits);
+
+    const response = await request(app).get('/api/movies/155');
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ movie: movieWithCredits });
+  });
+
   it('responds with 400 for an invalid movie id', async () => {
     const spy = vi.spyOn(movieService, 'getMovieById').mockResolvedValue(null);
 

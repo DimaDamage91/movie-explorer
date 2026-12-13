@@ -12,44 +12,69 @@ function jsonResponse(body: unknown, status = 200): Response {
   });
 }
 
-function createFetchMock(body: unknown, status = 200) {
+type FetchHandler = (url: URL) => Response;
+
+function createFetchMock(handler: FetchHandler) {
   return vi.fn<(input: string | URL | Request, init?: RequestInit) => Promise<Response>>(
-    async () => jsonResponse(body, status),
+    async (input) => handler(new URL(String(input))),
   );
 }
 
+const genreList = [
+  { id: 18, name: 'Drama' },
+  { id: 80, name: 'Crime' },
+];
+
+const popularPayload = {
+  page: 1,
+  total_pages: 3,
+  results: [
+    {
+      id: 278,
+      title: 'The Shawshank Redemption',
+      release_date: '1994-09-23',
+      poster_path: '/shawshank.jpg',
+      backdrop_path: '/shawshank-backdrop.jpg',
+      overview: 'Imprisoned in the 1940s.',
+      vote_average: 8.73,
+      genre_ids: [18, 80],
+    },
+    {
+      id: 680,
+      title: 'Pulp Fiction',
+      release_date: '',
+      poster_path: null,
+      backdrop_path: null,
+      overview: null,
+      vote_average: 0,
+      genre_ids: [80],
+    },
+    {
+      id: 1,
+      title: 'Movie with missing optional fields',
+    },
+    { id: 'not-a-number', title: 'Invalid entry' },
+    null,
+  ],
+};
+
 describe('TmdbMovieRepository popular movies', () => {
-  it('maps TMDB list responses into the app movie model', async () => {
-    const fetchMock = createFetchMock({
-      page: 1,
-      total_pages: 3,
-      results: [
-        {
+  it('maps list responses and enriches them with genre names and runtime', async () => {
+    const fetchMock = createFetchMock((url) => {
+      if (url.pathname === '/3/genre/movie/list') return jsonResponse({ genres: genreList });
+      if (url.pathname === '/3/movie/popular') return jsonResponse(popularPayload);
+      if (url.pathname === '/3/movie/278') {
+        return jsonResponse({
           id: 278,
           title: 'The Shawshank Redemption',
-          release_date: '1994-09-23',
-          poster_path: '/shawshank.jpg',
-          backdrop_path: '/shawshank-backdrop.jpg',
-          overview: 'Imprisoned in the 1940s.',
-          vote_average: 8.73,
-          genre_ids: [18, 80],
-        },
-        {
-          id: 680,
-          title: 'Pulp Fiction',
-          release_date: '',
-          poster_path: null,
-          backdrop_path: null,
-          overview: null,
-          vote_average: 0,
-        },
-        {
-          id: 1,
-          title: 'Movie with missing optional fields',
-        },
-        { id: 'not-a-number', title: 'Invalid entry' },
-        null,
-      ],
+          runtime: 142,
+          genres: [
+            { id: 18, name: 'Drama' },
+            { id: 80, name: 'Crime' },
+          ],
+        });
+      }
+      return jsonResponse({ status_message: 'Not found' }, 404);
     });
     const repository = new TmdbMovieRepository({ apiKey: 'test-key', fetch: fetchMock });
 
@@ -67,6 +92,8 @@ describe('TmdbMovieRepository popular movies', () => {
           backdropUrl: 'https://image.tmdb.org/t/p/w1280/shawshank-backdrop.jpg',
           overview: 'Imprisoned in the 1940s.',
           rating: 8.7,
+          genres: ['Drama', 'Crime'],
+          runtime: 142,
         },
         {
           id: 680,
@@ -76,6 +103,8 @@ describe('TmdbMovieRepository popular movies', () => {
           backdropUrl: null,
           overview: '',
           rating: null,
+          // Details are missing for this movie, but the list genres still show.
+          genres: ['Crime'],
         },
         {
           id: 1,
@@ -96,10 +125,65 @@ describe('TmdbMovieRepository popular movies', () => {
     expect(url.searchParams.get('page')).toBe('2');
     expect(url.searchParams.get('language')).toBe('en-US');
     expect(url.searchParams.get('api_key')).toBe('test-key');
+
+    const detailsCall = fetchMock.mock.calls
+      .map(([calledInput]) => new URL(String(calledInput)))
+      .find((calledUrl) => calledUrl.pathname === '/3/movie/278');
+    expect(detailsCall?.searchParams.get('append_to_response')).toBe('credits');
+  });
+
+  it('caches genre names and movie details across requests', async () => {
+    const fetchMock = createFetchMock((url) => {
+      if (url.pathname === '/3/genre/movie/list') return jsonResponse({ genres: genreList });
+      if (url.pathname === '/3/movie/popular') return jsonResponse(popularPayload);
+      if (url.pathname === '/3/movie/278') {
+        return jsonResponse({ id: 278, title: 'The Shawshank Redemption', runtime: 142 });
+      }
+      return jsonResponse({ status_message: 'Not found' }, 404);
+    });
+    const repository = new TmdbMovieRepository({ apiKey: 'test-key', fetch: fetchMock });
+
+    await repository.listMovies();
+    const callsAfterFirstPage = fetchMock.mock.calls.length;
+
+    await repository.listMovies();
+    // Only the popular list is requested again; genres and details are cached.
+    expect(fetchMock.mock.calls.length).toBe(callsAfterFirstPage + 1);
+
+    await repository.getMovieById(278);
+    // The details page reuses the cached details from the list enrichment.
+    expect(fetchMock.mock.calls.length).toBe(callsAfterFirstPage + 1);
+  });
+
+  it('still returns the list when the genre list or a movie details request fails', async () => {
+    const fetchMock = createFetchMock((url) => {
+      if (url.pathname === '/3/genre/movie/list') return jsonResponse({ error: 'boom' }, 500);
+      if (url.pathname === '/3/movie/popular') {
+        return jsonResponse({
+          page: 1,
+          total_pages: 1,
+          results: [
+            { id: 10, title: 'Fixture Movie', vote_average: 7.25, genre_ids: [18] },
+            { id: 11, title: 'Another Movie' },
+          ],
+        });
+      }
+      return jsonResponse({ error: 'boom' }, 500);
+    });
+    const repository = new TmdbMovieRepository({ apiKey: 'test-key', fetch: fetchMock });
+
+    const result = await repository.listMovies();
+
+    expect(result.movies.map((movie) => movie.title)).toEqual(['Fixture Movie', 'Another Movie']);
+    expect(result.movies[0]?.genres).toBeUndefined();
+    expect(result.movies[0]?.runtime).toBeUndefined();
   });
 
   it('uses the access token as a Bearer header and not as a query parameter', async () => {
-    const fetchMock = createFetchMock({ page: 1, total_pages: 1, results: [] });
+    const fetchMock = createFetchMock((url) => {
+      if (url.pathname === '/3/genre/movie/list') return jsonResponse({ genres: [] });
+      return jsonResponse({ page: 1, total_pages: 1, results: [] });
+    });
     const repository = new TmdbMovieRepository({
       accessToken: 'secret-token',
       fetch: fetchMock,
@@ -117,20 +201,30 @@ describe('TmdbMovieRepository popular movies', () => {
   });
 
   it('supports a custom API and image base URL', async () => {
-    const fetchMock = createFetchMock({
-      page: 2,
-      total_pages: 2,
-      results: [
-        {
-          id: 10,
-          title: 'Fixture Movie',
-          release_date: '2020-01-01',
-          poster_path: 'fixture.jpg',
-          backdrop_path: '',
-          overview: 'Fixture overview',
-          vote_average: 7.25,
-        },
-      ],
+    const fetchMock = createFetchMock((url) => {
+      if (url.pathname === '/3/genre/movie/list') return jsonResponse({ genres: genreList });
+      if (url.pathname === '/3/movie/popular') {
+        return jsonResponse({
+          page: 2,
+          total_pages: 2,
+          results: [
+            {
+              id: 10,
+              title: 'Fixture Movie',
+              release_date: '2020-01-01',
+              poster_path: 'fixture.jpg',
+              backdrop_path: '',
+              overview: 'Fixture overview',
+              vote_average: 7.25,
+              genre_ids: [18],
+            },
+          ],
+        });
+      }
+      if (url.pathname === '/3/movie/10') {
+        return jsonResponse({ id: 10, title: 'Fixture Movie', runtime: 101 });
+      }
+      return jsonResponse({ status_message: 'Not found' }, 404);
     });
     const repository = new TmdbMovieRepository({
       apiKey: 'test-key',
@@ -147,10 +241,15 @@ describe('TmdbMovieRepository popular movies', () => {
     expect(result.movies[0]?.posterUrl).toBe('http://127.0.0.1:3999/images/w500/fixture.jpg');
     expect(result.movies[0]?.backdropUrl).toBeNull();
     expect(result.movies[0]?.rating).toBe(7.3);
+    expect(result.movies[0]?.genres).toEqual(['Drama']);
+    expect(result.movies[0]?.runtime).toBe(101);
   });
 
   it('clamps pages above the TMDB maximum', async () => {
-    const fetchMock = createFetchMock({ page: 1, total_pages: 1, results: [] });
+    const fetchMock = createFetchMock((url) => {
+      if (url.pathname === '/3/genre/movie/list') return jsonResponse({ genres: [] });
+      return jsonResponse({ page: 1, total_pages: 1, results: [] });
+    });
     const repository = new TmdbMovieRepository({ apiKey: 'test-key', fetch: fetchMock });
 
     await repository.listMovies(9999);
@@ -162,21 +261,31 @@ describe('TmdbMovieRepository popular movies', () => {
 });
 
 describe('TmdbMovieRepository search', () => {
-  it('searches TMDB by title and passes the requested page', async () => {
-    const fetchMock = createFetchMock({
-      page: 2,
-      total_pages: 4,
-      results: [
-        {
-          id: 603,
-          title: 'The Matrix',
-          release_date: '1999-03-31',
-          poster_path: '/matrix.jpg',
-          backdrop_path: '/matrix-backdrop.jpg',
-          overview: 'A computer hacker learns the truth.',
-          vote_average: 8.22,
-        },
-      ],
+  it('searches TMDB by title, maps genres and passes the requested page', async () => {
+    const fetchMock = createFetchMock((url) => {
+      if (url.pathname === '/3/genre/movie/list') return jsonResponse({ genres: genreList });
+      if (url.pathname === '/3/search/movie') {
+        return jsonResponse({
+          page: 2,
+          total_pages: 4,
+          results: [
+            {
+              id: 603,
+              title: 'The Matrix',
+              release_date: '1999-03-31',
+              poster_path: '/matrix.jpg',
+              backdrop_path: '/matrix-backdrop.jpg',
+              overview: 'A computer hacker learns the truth.',
+              vote_average: 8.22,
+              genre_ids: [18],
+            },
+          ],
+        });
+      }
+      if (url.pathname === '/3/movie/603') {
+        return jsonResponse({ id: 603, title: 'The Matrix', runtime: 136 });
+      }
+      return jsonResponse({ status_message: 'Not found' }, 404);
     });
     const repository = new TmdbMovieRepository({ apiKey: 'test-key', fetch: fetchMock });
 
@@ -194,20 +303,22 @@ describe('TmdbMovieRepository search', () => {
           backdropUrl: 'https://image.tmdb.org/t/p/w1280/matrix-backdrop.jpg',
           overview: 'A computer hacker learns the truth.',
           rating: 8.2,
+          genres: ['Drama'],
+          runtime: 136,
         },
       ],
     });
 
-    const [input] = fetchMock.mock.calls[0];
-    const url = new URL(String(input));
-    expect(url.pathname).toBe('/3/search/movie');
-    expect(url.searchParams.get('query')).toBe('Matrix');
-    expect(url.searchParams.get('page')).toBe('2');
-    expect(url.searchParams.get('include_adult')).toBe('false');
+    const searchCall = fetchMock.mock.calls
+      .map(([input]) => new URL(String(input)))
+      .find((url) => url.pathname === '/3/search/movie');
+    expect(searchCall?.searchParams.get('query')).toBe('Matrix');
+    expect(searchCall?.searchParams.get('page')).toBe('2');
+    expect(searchCall?.searchParams.get('include_adult')).toBe('false');
   });
 
   it('returns an empty page for a blank query without calling TMDB', async () => {
-    const fetchMock = createFetchMock({ results: [] });
+    const fetchMock = createFetchMock(() => jsonResponse({ results: [] }));
     const repository = new TmdbMovieRepository({ apiKey: 'test-key', fetch: fetchMock });
 
     await expect(repository.searchMovies('   ')).resolves.toEqual({
@@ -220,21 +331,43 @@ describe('TmdbMovieRepository search', () => {
 });
 
 describe('TmdbMovieRepository movie details', () => {
-  it('maps details including genres', async () => {
-    const fetchMock = createFetchMock({
-      id: 155,
-      title: 'The Dark Knight',
-      release_date: '2008-07-16',
-      poster_path: '/dark-knight.jpg',
-      backdrop_path: '/dark-knight-backdrop.jpg',
-      overview: 'Batman raises the stakes in his war on crime.',
-      vote_average: 8.52,
-      genres: [
-        { id: 28, name: 'Action' },
-        { id: 80, name: 'Crime' },
-        { id: 1, name: 7 },
-        { id: 2, name: '  ' },
-      ],
+  it('maps details including genres, runtime, director and the first five cast members', async () => {
+    const fetchMock = createFetchMock((url) => {
+      if (url.pathname !== '/3/movie/155') return jsonResponse({ status_message: 'Not found' }, 404);
+
+      return jsonResponse({
+        id: 155,
+        title: 'The Dark Knight',
+        release_date: '2008-07-16',
+        poster_path: '/dark-knight.jpg',
+        backdrop_path: '/dark-knight-backdrop.jpg',
+        overview: 'Batman raises the stakes in his war on crime.',
+        vote_average: 8.52,
+        runtime: 152,
+        genres: [
+          { id: 28, name: 'Action' },
+          { id: 80, name: 'Crime' },
+          { id: 1, name: 7 },
+          { id: 2, name: '  ' },
+        ],
+        credits: {
+          crew: [
+            { id: 1, name: 'Christopher Nolan', job: 'Director', department: 'Directing' },
+            { id: 2, name: 'Christopher Nolan', job: 'Director', department: 'Directing' },
+            { id: 3, name: 'Emma Thomas', job: 'Producer', department: 'Production' },
+            { id: 4, name: '   ', job: 'Director', department: 'Directing' },
+          ],
+          cast: [
+            { id: 1, name: 'Actor Six', order: 5 },
+            { id: 2, name: 'Actor One', order: 0 },
+            { id: 3, name: 'Actor Three', order: 2 },
+            { id: 4, name: 'Actor Two', order: 1 },
+            { id: 5, name: 'Actor Four', order: 3 },
+            { id: 6, name: 'Actor Five', order: 4 },
+            { id: 7, name: 'Actor Seven', order: 6 },
+          ],
+        },
+      });
     });
     const repository = new TmdbMovieRepository({ apiKey: 'test-key', fetch: fetchMock });
 
@@ -249,23 +382,49 @@ describe('TmdbMovieRepository movie details', () => {
       overview: 'Batman raises the stakes in his war on crime.',
       rating: 8.5,
       genres: ['Action', 'Crime'],
+      runtime: 152,
+      director: 'Christopher Nolan',
+      cast: ['Actor One', 'Actor Two', 'Actor Three', 'Actor Four', 'Actor Five'],
     });
 
     const [input] = fetchMock.mock.calls[0];
     const url = new URL(String(input));
     expect(url.pathname).toBe('/3/movie/155');
     expect(url.searchParams.get('language')).toBe('en-US');
+    expect(url.searchParams.get('append_to_response')).toBe('credits');
+
+    // The second call is served from the details cache.
+    await repository.getMovieById(155);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('omits director and cast when TMDB returns no credits', async () => {
+    const fetchMock = createFetchMock(() =>
+      jsonResponse({
+        id: 155,
+        title: 'The Dark Knight',
+        genres: [{ id: 28, name: 'Action' }],
+      }),
+    );
+    const repository = new TmdbMovieRepository({ apiKey: 'test-key', fetch: fetchMock });
+
+    const movie = await repository.getMovieById(155);
+
+    expect(movie).not.toHaveProperty('director');
+    expect(movie).not.toHaveProperty('cast');
   });
 
   it('returns null when TMDB reports that the movie does not exist', async () => {
-    const fetchMock = createFetchMock({ status_message: 'The resource you requested could not be found.' }, 404);
+    const fetchMock = createFetchMock(() =>
+      jsonResponse({ status_message: 'The resource you requested could not be found.' }, 404),
+    );
     const repository = new TmdbMovieRepository({ apiKey: 'test-key', fetch: fetchMock });
 
     await expect(repository.getMovieById(999999)).resolves.toBeNull();
   });
 
   it('returns null for invalid ids without calling TMDB', async () => {
-    const fetchMock = createFetchMock({});
+    const fetchMock = createFetchMock(() => jsonResponse({}));
     const repository = new TmdbMovieRepository({ apiKey: 'test-key', fetch: fetchMock });
 
     await expect(repository.getMovieById(0)).resolves.toBeNull();
@@ -277,7 +436,7 @@ describe('TmdbMovieRepository movie details', () => {
 
 describe('TmdbMovieRepository error handling', () => {
   it('throws a configuration error without calling TMDB when no credentials are set', async () => {
-    const fetchMock = createFetchMock({ results: [] });
+    const fetchMock = createFetchMock(() => jsonResponse({ results: [] }));
     const repository = new TmdbMovieRepository({ fetch: fetchMock });
 
     await expect(repository.listMovies()).rejects.toBeInstanceOf(TmdbConfigurationError);
@@ -285,7 +444,9 @@ describe('TmdbMovieRepository error handling', () => {
   });
 
   it('throws a sanitized error for HTTP failures', async () => {
-    const fetchMock = createFetchMock({ status_message: 'Invalid API key' }, 401);
+    const fetchMock = createFetchMock(() =>
+      jsonResponse({ status_message: 'Invalid API key' }, 401),
+    );
     const repository = new TmdbMovieRepository({ apiKey: 'super-secret-key', fetch: fetchMock });
 
     await expect(repository.listMovies()).rejects.toThrow(
@@ -316,7 +477,7 @@ describe('TmdbMovieRepository error handling', () => {
   });
 
   it('rejects unexpected response bodies', async () => {
-    const fetchMock = createFetchMock({ page: 1 });
+    const fetchMock = createFetchMock(() => jsonResponse({ page: 1 }));
     const repository = new TmdbMovieRepository({ apiKey: 'test-key', fetch: fetchMock });
 
     await expect(repository.listMovies()).rejects.toThrow('TMDB returned an unexpected response.');

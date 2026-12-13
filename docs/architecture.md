@@ -17,7 +17,7 @@ The repository contains a complete Movie Explorer: a React frontend, an Express 
 ### Frontend (`apps/web`)
 
 - `src/main.tsx` renders `src/App.tsx`.
-- `src/App.tsx` renders the Movie Explorer movie list with TMDB pagination, the live debounced search-by-title input (Stories 1–2), the movie details view (Story 3), and the Watchlist/Watched views and actions (Stories 4–5).
+- `src/App.tsx` renders the Movie Explorer movie list with TMDB pagination, the live debounced search-by-title input (Stories 1–2), the movie details view (Story 3), and the Watchlist/Watched views and actions (Stories 4–5). Movie cards show genres and runtime; the details view also shows director and cast.
 - `src/api.ts` contains the functions that call the backend and the API-facing `Movie`/`MoviePage` types.
 - Styling uses Tailwind utility classes (`src/index.css` imports Tailwind).
 
@@ -79,10 +79,17 @@ Also keep the "API endpoints" section up to date.
 | Method | Path | Description | Response |
 | --- | --- | --- | --- |
 | GET | `/api/version` | API name and version | `200 { name, version }` |
-| GET | `/api/movies` | List popular movies for the browse view, with optional `?search=` and `?page=`. `search` returns only movies whose title matches it; `page` is an integer from 1 to 500 and defaults to 1. | `200 { movies: Movie[], page, totalPages }`, `400 { error }` (invalid `search` or `page`), `500 { error }` (unexpected), `502 { error }` (TMDB unavailable), `503 { error }` (TMDB not configured) |
-| GET | `/api/movies/:id` | Load details for one movie by numeric TMDB id. | `200 { movie: Movie }`, `400 { error }` (invalid id), `404 { error }` (not found), `500 { error }` (unexpected), `502 { error }` (TMDB unavailable), `503 { error }` (TMDB not configured) |
+| GET | `/api/movies` | List popular movies for the browse view, with optional `?search=` and `?page=`. `search` returns only movies whose title matches it; `page` is an integer from 1 to 500 and defaults to 1. Movies include `genres` and `runtime` for the cards. | `200 { movies: Movie[], page, totalPages }`, `400 { error }` (invalid `search` or `page`), `500 { error }` (unexpected), `502 { error }` (TMDB unavailable), `503 { error }` (TMDB not configured) |
+| GET | `/api/movies/:id` | Load details for one movie by numeric TMDB id, including `genres`, `runtime`, `director` and `cast`. | `200 { movie: Movie }`, `400 { error }` (invalid id), `404 { error }` (not found), `500 { error }` (unexpected), `502 { error }` (TMDB unavailable), `503 { error }` (TMDB not configured) |
 
 ## Decision log
+
+### 2026-12-13 — Genres/runtime on all cards and TMDB credits on details
+
+- **Context:** Genres and runtime were only available from the movie details endpoint, so cards in Movies, Watchlist and Watched could not show them. Movie details also lacked the director and cast. TMDB list responses contain only `genre_ids` and no runtime, and credits are only returned by the details endpoint.
+- **Decision:** List and search responses now include `genres` (mapped from `genre_ids` with TMDB's `/genre/movie/list`, cached for 24 hours) and `runtime` (loaded from `/movie/{id}` with at most 6 parallel requests, cached for 1 hour; parallel/duplicate lookups are de-duplicated and missing movies are cached as well). `GET /api/movies/:id` requests `/movie/{id}?append_to_response=credits`, so director and the first five cast members arrive with the same request and later card/list lookups reuse the cached details. `Movie` gains optional `director` and `cast`. The frontend renders a shared genres + runtime line on every card type and Director/Cast sections on the details page. Watchlist/Watched snapshots saved before these fields existed are completed once from `GET /api/movies/:id` when their view is opened and saved back to localStorage; failed lookups leave the snapshot unchanged.
+- **Alternatives:** Fetching details for every card from the browser (N browser requests per view and duplicate work), showing runtime only where it was already known (would not meet the requirement), or a bulk TMDB endpoint (TMDB has none).
+- **Consequences:** The first browse/search request in a cache window costs one genre request plus one details request per movie on the page; afterwards those movies are served from the cache (1 hour TTL). A single failing details lookup only hides that movie's runtime/genres instead of failing the page. Stored snapshots remain backward compatible and gain the fields after their first view.
 
 ### 2026-12-11 — TMDB as the movie data provider
 
