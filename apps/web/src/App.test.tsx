@@ -161,7 +161,9 @@ describe('App live search by title', () => {
 
     expect(await screen.findByRole('heading', { name: 'Mystery Movie' })).toBeInTheDocument();
     expect(searchInput).toHaveValue('');
-    expect(fetchMock).toHaveBeenLastCalledWith('/api/movies', expect.anything());
+    // Clearing the search loads the default page. The Discover banner may
+    // also load the featured movie's trailer details afterwards.
+    expect(fetchMock).toHaveBeenCalledWith('/api/movies', expect.anything());
   });
 
   it('shows an error and retries the same search', async () => {
@@ -247,7 +249,9 @@ describe('App movie details', () => {
       const url = String(input);
       if (url === '/api/movies') return Promise.resolve(jsonResponse({ movies }));
       if (url === '/api/movies/1') {
-        if (fetchMock.mock.calls.filter((c) => String(c[0]) === '/api/movies/1').length === 1) {
+        // The first call belongs to the Discover banner trailer lookup.
+        // The details view call fails once, then succeeds on retry.
+        if (fetchMock.mock.calls.filter((c) => String(c[0]) === '/api/movies/1').length === 2) {
           return Promise.resolve(jsonResponse({ error: 'Failed' }, 500));
         }
         return Promise.resolve(jsonResponse({ movie: movies[0] }));
@@ -535,9 +539,11 @@ describe('App movie metadata', () => {
     expect(await screen.findByText('Drama')).toBeInTheDocument();
     expect(screen.getByText('1h 30m')).toBeInTheDocument();
     expect(window.localStorage.getItem('movie-explorer.watchlist')).toContain('"runtime":136');
+    // Movie 1 is the featured movie: one request for the Discover banner's
+    // trailer plus one for the metadata backfill. It is not looked up twice.
     expect(
       fetchMock.mock.calls.filter(([input]) => String(input) === '/api/movies/1'),
-    ).toHaveLength(1);
+    ).toHaveLength(2);
     expect(
       fetchMock.mock.calls.filter(([input]) => String(input) === '/api/movies/2'),
     ).toHaveLength(1);
@@ -618,13 +624,13 @@ describe('App movie pagination', () => {
 
     expect(await screen.findByRole('heading', { name: 'Mystery Movie' })).toBeInTheDocument();
     expect(screen.getByText('Page 2 of 2')).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenLastCalledWith('/api/movies?page=2', expect.anything());
+    expect(fetchMock).toHaveBeenCalledWith('/api/movies?page=2', expect.anything());
 
     fireEvent.click(screen.getByRole('button', { name: 'Previous page' }));
 
     expect(await screen.findByRole('heading', { name: 'The Matrix' })).toBeInTheDocument();
     expect(screen.getByText('Page 1 of 2')).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenLastCalledWith('/api/movies', expect.anything());
+    expect(fetchMock).toHaveBeenCalledWith('/api/movies', expect.anything());
   });
 });
 

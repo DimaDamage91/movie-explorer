@@ -584,9 +584,9 @@ function YearRangeFilter({
   return (
     <fieldset className="flex min-w-0 flex-col gap-1">
       <legend className={FILTER_GROUP_LABEL}>Year</legend>
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="flex items-center gap-1">
-          <label htmlFor="filter-year-from" className="text-xs font-medium text-muted">
+      <div className="grid grid-cols-2 gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <label htmlFor="filter-year-from" className="shrink-0 text-xs font-medium text-muted">
             From
           </label>
           <input
@@ -600,11 +600,11 @@ function YearRangeFilter({
             aria-label="From year"
             value={from}
             onChange={(event) => onFromChange(event.target.value)}
-            className={`${FILTER_INPUT} w-20`}
+            className={`${FILTER_INPUT} h-10 w-full min-w-0`}
           />
         </div>
-        <div className="flex items-center gap-1">
-          <label htmlFor="filter-year-to" className="text-xs font-medium text-muted">
+        <div className="flex min-w-0 items-center gap-2">
+          <label htmlFor="filter-year-to" className="shrink-0 text-xs font-medium text-muted">
             To
           </label>
           <input
@@ -618,7 +618,7 @@ function YearRangeFilter({
             aria-label="To year"
             value={to}
             onChange={(event) => onToChange(event.target.value)}
-            className={`${FILTER_INPUT} w-20`}
+            className={`${FILTER_INPUT} h-10 w-full min-w-0`}
           />
         </div>
       </div>
@@ -656,72 +656,74 @@ function RatingRangeFilter({
   const fillRight = 100 - (clampRating(max) / MAX_RATING) * 100;
 
   return (
-    <fieldset className="flex min-w-0 flex-col gap-1">
+    <fieldset className="flex min-w-0 flex-col gap-1 lg:flex-1">
       <legend className={FILTER_GROUP_LABEL}>
         Rating <span className="tracking-normal normal-case">(0–10)</span>
       </legend>
-      <div className="flex items-center gap-2">
-        <input
-          type="number"
-          inputMode="decimal"
-          min={MIN_RATING}
-          max={MAX_RATING}
-          step={0.5}
-          aria-label="Minimum rating"
-          value={minInput}
-          onChange={(event) => onMinInputChange(event.target.value)}
-          onBlur={onMinBlur}
-          className={`${FILTER_INPUT} w-16`}
-        />
-        <span aria-hidden="true" className="text-xs text-muted">
-          to
-        </span>
-        <input
-          type="number"
-          inputMode="decimal"
-          min={MIN_RATING}
-          max={MAX_RATING}
-          step={0.5}
-          aria-label="Maximum rating"
-          value={maxInput}
-          onChange={(event) => onMaxInputChange(event.target.value)}
-          onBlur={onMaxBlur}
-          className={`${FILTER_INPUT} w-16`}
-        />
-        <span className="text-xs font-semibold text-muted">
-          {formatRatingBound(min)}–{formatRatingBound(max)}
-        </span>
-      </div>
-      <div className="relative mt-1 h-5 w-full min-w-36">
-        <div
-          aria-hidden="true"
-          className="absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 rounded-full bg-line"
-        />
-        <div
-          aria-hidden="true"
-          className="absolute top-1/2 h-1 -translate-y-1/2 rounded-full bg-accent"
-          style={{ left: `${fillLeft}%`, right: `${fillRight}%` }}
-        />
-        <input
-          type="range"
-          min={MIN_RATING}
-          max={MAX_RATING}
-          step={0.5}
-          aria-label="Rating range minimum"
-          value={clampRating(min)}
-          onChange={(event) => onMinInputChange(event.target.value)}
-          className="rating-range-input"
-        />
-        <input
-          type="range"
-          min={MIN_RATING}
-          max={MAX_RATING}
-          step={0.5}
-          aria-label="Rating range maximum"
-          value={clampRating(max)}
-          onChange={(event) => onMaxInputChange(event.target.value)}
-          className="rating-range-input"
-        />
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+        <div className="flex items-center gap-2">
+          <input
+            type="number"
+            inputMode="decimal"
+            min={MIN_RATING}
+            max={MAX_RATING}
+            step={0.5}
+            aria-label="Minimum rating"
+            value={minInput}
+            onChange={(event) => onMinInputChange(event.target.value)}
+            onBlur={onMinBlur}
+            className={`${FILTER_INPUT} h-10 w-20`}
+          />
+          <span aria-hidden="true" className="text-xs text-muted">
+            to
+          </span>
+          <input
+            type="number"
+            inputMode="decimal"
+            min={MIN_RATING}
+            max={MAX_RATING}
+            step={0.5}
+            aria-label="Maximum rating"
+            value={maxInput}
+            onChange={(event) => onMaxInputChange(event.target.value)}
+            onBlur={onMaxBlur}
+            className={`${FILTER_INPUT} h-10 w-20`}
+          />
+          <span className="min-w-12 text-xs font-semibold text-muted">
+            {formatRatingBound(min)}–{formatRatingBound(max)}
+          </span>
+        </div>
+        <div className="relative h-10 w-full min-w-0 sm:max-w-sm lg:max-w-md">
+          <div
+            aria-hidden="true"
+            className="absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 rounded-full bg-line"
+          />
+          <div
+            aria-hidden="true"
+            className="absolute top-1/2 h-1 -translate-y-1/2 rounded-full bg-accent"
+            style={{ left: `${fillLeft}%`, right: `${fillRight}%` }}
+          />
+          <input
+            type="range"
+            min={MIN_RATING}
+            max={MAX_RATING}
+            step={0.5}
+            aria-label="Rating range minimum"
+            value={clampRating(min)}
+            onChange={(event) => onMinInputChange(event.target.value)}
+            className="rating-range-input"
+          />
+          <input
+            type="range"
+            min={MIN_RATING}
+            max={MAX_RATING}
+            step={0.5}
+            aria-label="Rating range maximum"
+            value={clampRating(max)}
+            onChange={(event) => onMaxInputChange(event.target.value)}
+            className="rating-range-input"
+          />
+        </div>
       </div>
     </fieldset>
   );
@@ -736,6 +738,8 @@ function HeroBanner({
   trailer: MovieVideo | null;
   onOpen: (movieId: number) => void;
 }) {
+  // Like the details backdrop, the banner trailer only runs while the banner is
+  // on screen; scrolling down to the movie grid unmounts the embed.
   const { containerRef, inView } = useInView<HTMLElement>();
 
   return (
@@ -1345,32 +1349,28 @@ export default function App() {
   // available from the details endpoint. It is fetched once per featured movie
   // and only while the banner is actually shown.
   useEffect(() => {
-    // Without a real backdrop the banner keeps its poster fallback, so loading
-    // a trailer would only cost a request.
-    if (
-      !showSearch ||
-      activeSearch !== '' ||
-      !featuredMovie?.backdropUrl ||
-      prefersReducedMotion
-    ) {
+    if (!showSearch || activeSearch !== '' || !featuredMovie || prefersReducedMotion) {
       return;
     }
 
     const movieId = featuredMovie.id;
+    // Avoid refetching when this featured movie's trailer is already known.
+    if (featuredTrailer?.movieId === movieId) return;
+
     const controller = new AbortController();
 
     fetchMovieDetails(movieId, controller.signal)
       .then((movie) => {
         if (controller.signal.aborted) return;
         const video = selectBackgroundTrailer(movie.videos);
-        if (video !== null) setFeaturedTrailer({ movieId, video });
+        if (video) setFeaturedTrailer({ movieId, video });
       })
       .catch(() => {
         // The poster/backdrop fallback stays visible when the lookup fails.
       });
 
     return () => controller.abort();
-  }, [activeSearch, featuredMovie, prefersReducedMotion, showSearch]);
+  }, [activeSearch, featuredMovie, featuredTrailer, prefersReducedMotion, showSearch]);
 
   return (
     <div className="min-h-screen bg-graphite text-ink">
@@ -1450,95 +1450,98 @@ export default function App() {
 
       {showSearch && (
         <div className="border-b border-line/70 bg-graphite-deep/60">
-          <div className="mx-auto flex max-w-7xl flex-wrap items-end gap-3 px-4 py-3 sm:px-6">
-            <YearRangeFilter
-              from={yearFrom}
-              to={yearTo}
-              onFromChange={handleYearFromChange}
-              onToChange={handleYearToChange}
-            />
-
-            <div className={FILTER_LABEL}>
-              <label htmlFor="filter-genre">Genre</label>
-              <select
-                id="filter-genre"
-                value={genreFilter}
-                onChange={(event) => setGenreFilter(event.target.value)}
-                className={FILTER_SELECT}
-              >
-                <option value={ALL_FILTER}>All genres</option>
-                {genreFilterOptions.map((genre) => (
-                  <option key={genre} value={genre}>
-                    {genre}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="flex w-full min-w-0 flex-col gap-1 sm:w-auto">
-              <label htmlFor="filter-country" className={FILTER_GROUP_LABEL}>
-                Country
-              </label>
-              <input
-                type="search"
-                aria-label="Search countries"
-                placeholder="Find a country"
-                value={countrySearch}
-                onChange={(event) => setCountrySearch(event.target.value)}
-                className={`${FILTER_INPUT} w-full min-w-0 placeholder:text-muted/70 sm:w-44`}
+          <div className="mx-auto max-w-7xl px-4 py-4 sm:px-6">
+            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-[minmax(0,1.05fr)_minmax(0,0.9fr)_minmax(0,1.45fr)_minmax(0,0.95fr)] xl:items-end">
+              <YearRangeFilter
+                from={yearFrom}
+                to={yearTo}
+                onFromChange={handleYearFromChange}
+                onToChange={handleYearToChange}
               />
-              <select
-                id="filter-country"
-                value={countryFilter}
-                onChange={(event) => setCountryFilter(event.target.value)}
-                className={`${FILTER_SELECT} w-full min-w-0 sm:w-56`}
-              >
-                <option value={ALL_FILTER}>All countries</option>
-                {visibleCountryOptions.map((country) => (
-                  <option key={country} value={country}>
-                    {country}
-                  </option>
-                ))}
-                {visibleCountryOptions.length === 0 && countrySearchTerm !== '' && (
-                  <option value="" disabled>
-                    No matching countries
-                  </option>
-                )}
-              </select>
+
+              <div className={FILTER_LABEL}>
+                <label htmlFor="filter-genre">Genre</label>
+                <select
+                  id="filter-genre"
+                  value={genreFilter}
+                  onChange={(event) => setGenreFilter(event.target.value)}
+                  className={`${FILTER_SELECT} h-10 w-full`}
+                >
+                  <option value={ALL_FILTER}>All genres</option>
+                  {genreFilterOptions.map((genre) => (
+                    <option key={genre} value={genre}>
+                      {genre}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex min-w-0 flex-col gap-1">
+                <label htmlFor="filter-country" className={FILTER_GROUP_LABEL}>
+                  Country
+                </label>
+                <div className="grid min-w-0 grid-cols-1 overflow-hidden rounded-lg border border-line bg-card/40 sm:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+                  <input
+                    id="filter-country-search"
+                    type="search"
+                    aria-label="Search countries"
+                    placeholder="Find a country"
+                    value={countrySearch}
+                    onChange={(event) => setCountrySearch(event.target.value)}
+                    className="h-10 w-full min-w-0 border-0 border-b border-line bg-card px-3 py-2 text-sm font-medium text-ink placeholder:text-muted/70 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-accent/50 sm:border-r sm:border-b-0"
+                  />
+                  <select
+                    id="filter-country"
+                    value={countryFilter}
+                    onChange={(event) => setCountryFilter(event.target.value)}
+                    className="h-10 w-full min-w-0 border-0 bg-card px-3 py-2 text-sm font-medium text-ink focus:outline-none focus:ring-2 focus:ring-inset focus:ring-accent/50"
+                  >
+                    <option value={ALL_FILTER}>All countries</option>
+                    {visibleCountryOptions.map((country) => (
+                      <option key={country} value={country}>
+                        {country}
+                      </option>
+                    ))}
+                    {visibleCountryOptions.length === 0 && countrySearchTerm !== '' && (
+                      <option value="" disabled>
+                        No matching countries
+                      </option>
+                    )}
+                  </select>
+                </div>
+              </div>
+
+              <div className={FILTER_LABEL}>
+                <label htmlFor="sort-by">Sort by</label>
+                <select
+                  id="sort-by"
+                  value={sortBy}
+                  onChange={(event) => setSortBy(event.target.value as SortOption)}
+                  className={`${FILTER_SELECT} h-10 w-full`}
+                >
+                  <option value="rating">Rating (highest first)</option>
+                  <option value="releaseDate">Release Date (newest first)</option>
+                  <option value="title">Title (A–Z)</option>
+                </select>
+              </div>
             </div>
 
-            <RatingRangeFilter
-              minInput={minRatingInput}
-              maxInput={maxRatingInput}
-              min={minRating}
-              max={maxRating}
-              onMinInputChange={handleMinRatingChange}
-              onMaxInputChange={handleMaxRatingChange}
-              onMinBlur={normalizeMinRating}
-              onMaxBlur={normalizeMaxRating}
-            />
+            <div className="mt-4 flex flex-col gap-3 border-t border-line/50 pt-4 lg:flex-row lg:items-end lg:justify-between">
+              <RatingRangeFilter
+                minInput={minRatingInput}
+                maxInput={maxRatingInput}
+                min={minRating}
+                max={maxRating}
+                onMinInputChange={handleMinRatingChange}
+                onMaxInputChange={handleMaxRatingChange}
+                onMinBlur={normalizeMinRating}
+                onMaxBlur={normalizeMaxRating}
+              />
 
-            <div className={FILTER_LABEL}>
-              <label htmlFor="sort-by">Sort by</label>
-              <select
-                id="sort-by"
-                value={sortBy}
-                onChange={(event) => setSortBy(event.target.value as SortOption)}
-                className={FILTER_SELECT}
-              >
-                <option value="rating">Rating (highest first)</option>
-                <option value="releaseDate">Release Date (newest first)</option>
-                <option value="title">Title (A–Z)</option>
-              </select>
+              <button type="button" onClick={handleClearFilters} className={`${SECONDARY_BUTTON} h-10 self-start lg:self-auto`}>
+                Clear Filters
+              </button>
             </div>
-
-            <button
-              type="button"
-              onClick={handleClearFilters}
-              className={`${SECONDARY_BUTTON} ml-auto`}
-            >
-              Clear Filters
-            </button>
           </div>
         </div>
       )}
@@ -1844,129 +1847,130 @@ export default function App() {
               <article className="mt-6 overflow-hidden rounded-2xl border border-line/70 bg-card shadow-card">
                 <div
                   ref={detailsMediaRef}
-                  className="relative h-56 w-full sm:h-80 lg:h-96"
+                  className="relative min-h-[560px] overflow-hidden sm:min-h-[680px] lg:min-h-[760px]"
                 >
-                  {detailsBackdropTrailer && detailsMediaInView ? (
-                    <TrailerBackdrop
-                      title={movieDetailsStatus.movie.title}
-                      trailer={detailsBackdropTrailer}
-                    />
-                  ) : movieDetailsStatus.movie.backdropUrl ? (
-                    <img
-                      src={movieDetailsStatus.movie.backdropUrl}
-                      alt={`${movieDetailsStatus.movie.title} backdrop`}
-                      loading="lazy"
-                      className="h-full w-full object-cover"
-                    />
-                  ) : movieDetailsStatus.movie.posterUrl ? (
-                    <img
-                      src={movieDetailsStatus.movie.posterUrl}
-                      alt={`${movieDetailsStatus.movie.title} backdrop`}
-                      loading="lazy"
-                      className="h-full w-full scale-110 object-cover blur-sm"
-                    />
-                  ) : (
-                    <div className="h-full w-full bg-gradient-to-br from-raised via-card to-graphite-deep" />
-                  )}
-                  <div
-                    aria-hidden="true"
-                    className="absolute inset-0 bg-gradient-to-t from-card via-card/20 to-transparent"
-                  />
-                  <div
-                    aria-hidden="true"
-                    className="absolute inset-0 bg-gradient-to-r from-card/55 via-transparent to-transparent"
-                  />
-                </div>
-
-                <div className="relative z-10 -mt-20 px-5 pb-8 sm:-mt-28 sm:px-8 lg:-mt-32">
-                  <div className="grid gap-6 md:grid-cols-[220px_1fr] lg:grid-cols-[260px_1fr] lg:gap-10">
-                    <div className="mx-auto w-40 sm:w-48 md:mx-0 md:w-full">
-                      <PosterFrame
-                        movie={movieDetailsStatus.movie}
-                        zoomOnHover={false}
-                        className="aspect-[2/3] rounded-xl border border-line/70 shadow-card"
+                  <div className="absolute inset-0 h-full w-full">
+                    {detailsBackdropTrailer && detailsMediaInView ? (
+                      <TrailerBackdrop
+                        title={movieDetailsStatus.movie.title}
+                        trailer={detailsBackdropTrailer}
                       />
-                    </div>
+                    ) : movieDetailsStatus.movie.backdropUrl ? (
+                      <img
+                        src={movieDetailsStatus.movie.backdropUrl}
+                        alt={`${movieDetailsStatus.movie.title} backdrop`}
+                        loading="lazy"
+                        className="h-full w-full object-cover"
+                      />
+                    ) : movieDetailsStatus.movie.posterUrl ? (
+                      <img
+                        src={movieDetailsStatus.movie.posterUrl}
+                        alt={`${movieDetailsStatus.movie.title} backdrop`}
+                        loading="lazy"
+                        className="h-full w-full scale-110 object-cover blur-sm"
+                      />
+                    ) : (
+                      <div className="h-full w-full bg-gradient-to-br from-raised via-card to-graphite-deep" />
+                    )}
+                    <div
+                      aria-hidden="true"
+                      className="absolute inset-0 bg-gradient-to-t from-card via-card/65 to-card/10"
+                    />
+                    <div
+                      aria-hidden="true"
+                      className="absolute inset-0 bg-gradient-to-r from-card/75 via-card/25 to-transparent"
+                    />
+                  </div>
 
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold tracking-[0.25em] text-accent uppercase">
-                        Movie details
-                      </p>
-                      <h2
-                        id="movie-details-heading"
-                        className="mt-2 text-3xl font-bold tracking-tight text-ink sm:text-4xl"
-                      >
-                        {movieDetailsStatus.movie.title}
-                      </h2>
-
-                      {movieDetailsStatus.movie.genres &&
-                        movieDetailsStatus.movie.genres.length > 0 && (
-                          <p className="mt-2 text-sm text-muted">
-                            {movieDetailsStatus.movie.genres.join(' · ')}
-                          </p>
-                        )}
-
-                      <div className="mt-4 flex flex-wrap items-center gap-2 text-sm">
-                        <span className="inline-flex items-center rounded-md border border-line/70 bg-graphite-deep/70 px-2.5 py-1 font-medium text-ink">
-                          {formatReleaseYear(movieDetailsStatus.movie.releaseYear)}
-                        </span>
-                        <span className="inline-flex items-center rounded-md border border-accent/40 bg-accent/10 px-2.5 py-1 font-semibold text-accent">
-                          {formatRating(movieDetailsStatus.movie.rating)}
-                        </span>
-                        {formatRuntime(movieDetailsStatus.movie.runtime) && (
-                          <span className="inline-flex items-center rounded-md border border-line/70 bg-graphite-deep/70 px-2.5 py-1 font-medium text-ink">
-                            {formatRuntime(movieDetailsStatus.movie.runtime)}
-                          </span>
-                        )}
+                  <div className="relative z-10 px-5 pt-8 pb-8 sm:px-8 sm:pt-12 sm:pb-10 lg:px-10 lg:pt-16 lg:pb-12">
+                    <div className="grid gap-6 md:grid-cols-[220px_1fr] lg:grid-cols-[260px_1fr] lg:gap-10">
+                      <div className="mx-auto w-40 sm:w-48 md:mx-0 md:w-full">
+                        <PosterFrame
+                          movie={movieDetailsStatus.movie}
+                          zoomOnHover={false}
+                          className="aspect-[2/3] rounded-xl border border-line/70 shadow-card"
+                        />
                       </div>
 
-                      <div className="mt-5 flex flex-wrap items-center gap-3">
-                        {isWatched(watchedEntries, movieDetailsStatus.movie.id) ? (
-                          <span className={NEUTRAL_BADGE}>Watched</span>
-                        ) : isInWatchlist(watchlistEntries, movieDetailsStatus.movie.id) ? (
-                          <>
-                            <span className={ACCENT_BADGE}>In Watchlist</span>
+                      <div className="min-w-0">
+                        <p className="text-xs font-semibold tracking-[0.25em] text-accent uppercase">
+                          Movie details
+                        </p>
+                        <h2
+                          id="movie-details-heading"
+                          className="mt-2 text-3xl font-bold tracking-tight text-ink sm:text-4xl"
+                        >
+                          {movieDetailsStatus.movie.title}
+                        </h2>
+
+                        {movieDetailsStatus.movie.genres &&
+                          movieDetailsStatus.movie.genres.length > 0 && (
+                            <p className="mt-2 text-sm text-muted">
+                              {movieDetailsStatus.movie.genres.join(' · ')}
+                            </p>
+                          )}
+
+                        <div className="mt-4 flex flex-wrap items-center gap-2 text-sm">
+                          <span className="inline-flex items-center rounded-md border border-line/70 bg-graphite-deep/70 px-2.5 py-1 font-medium text-ink">
+                            {formatReleaseYear(movieDetailsStatus.movie.releaseYear)}
+                          </span>
+                          <span className="inline-flex items-center rounded-md border border-accent/40 bg-accent/10 px-2.5 py-1 font-semibold text-accent">
+                            {formatRating(movieDetailsStatus.movie.rating)}
+                          </span>
+                          {formatRuntime(movieDetailsStatus.movie.runtime) && (
+                            <span className="inline-flex items-center rounded-md border border-line/70 bg-graphite-deep/70 px-2.5 py-1 font-medium text-ink">
+                              {formatRuntime(movieDetailsStatus.movie.runtime)}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="mt-5 flex flex-wrap items-center gap-3">
+                          {isWatched(watchedEntries, movieDetailsStatus.movie.id) ? (
+                            <span className={NEUTRAL_BADGE}>Watched</span>
+                          ) : isInWatchlist(watchlistEntries, movieDetailsStatus.movie.id) ? (
+                            <>
+                              <span className={ACCENT_BADGE}>In Watchlist</span>
+                              <button
+                                type="button"
+                                onClick={() => handleMarkAsWatched(movieDetailsStatus.movie)}
+                                className={PRIMARY_BUTTON}
+                              >
+                                Mark as watched
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleRemoveFromWatchlist(movieDetailsStatus.movie.id)
+                                }
+                                className={SECONDARY_BUTTON}
+                              >
+                                Remove from Watchlist
+                              </button>
+                            </>
+                          ) : (
                             <button
                               type="button"
-                              onClick={() => handleMarkAsWatched(movieDetailsStatus.movie)}
+                              onClick={() => handleAddToWatchlist(movieDetailsStatus.movie)}
                               className={PRIMARY_BUTTON}
                             >
-                              Mark as watched
+                              Add to Watchlist
                             </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleRemoveFromWatchlist(movieDetailsStatus.movie.id)
-                              }
-                              className={SECONDARY_BUTTON}
-                            >
-                              Remove from Watchlist
-                            </button>
-                          </>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => handleAddToWatchlist(movieDetailsStatus.movie)}
-                            className={PRIMARY_BUTTON}
-                          >
-                            Add to Watchlist
-                          </button>
-                        )}
-                      </div>
+                          )}
+                        </div>
 
-                      <div className="mt-8">
-                        <h3 className="text-xs font-semibold tracking-[0.2em] text-muted uppercase">
-                          Director
-                        </h3>
-                        <p className="mt-2 text-base font-medium text-ink">
-                          {formatDirector(movieDetailsStatus.movie.director)}
-                        </p>
-                      </div>
+                        <div className="mt-8">
+                          <h3 className="text-xs font-semibold tracking-[0.2em] text-muted uppercase">
+                            Director
+                          </h3>
+                          <p className="mt-2 text-base font-medium text-ink">
+                            {formatDirector(movieDetailsStatus.movie.director)}
+                          </p>
+                        </div>
 
-                      <div className="mt-8">
-                        <h3 className="text-xs font-semibold tracking-[0.2em] text-muted uppercase">
-                          Country
-                        </h3>
+                        <div className="mt-8">
+                          <h3 className="text-xs font-semibold tracking-[0.2em] text-muted uppercase">
+                            Country
+                          </h3>
                         <p className="mt-2 text-base font-medium text-ink">
                           {formatCountryList(movieDetailsStatus.movie.productionCountries)}
                         </p>
@@ -1989,6 +1993,7 @@ export default function App() {
                       </div>
                     </div>
                   </div>
+                </div>
                 </div>
 
                 <div className="border-t border-line/70 px-5 py-8 sm:px-8">

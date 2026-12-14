@@ -86,6 +86,13 @@ Also keep the "API endpoints" section up to date.
 
 ## Decision log
 
+### 2026-12-14 — Compact always-visible two-row filter bar and a taller details hero
+
+- **Context:** The filter bar had grown into a single wrapping row whose controls changed position between breakpoints, the country search field sat as a separate input above its select, and the details hero was only as tall as its content (~500px), so the backdrop trailer stopped above the Director block. The Discover banner also had to reliably play the featured movie's real trailer again.
+- **Decision:** The filter bar stays visible at every width (no collapse toggle) and is laid out in two rows. Row one holds the year range, genre, country and sort; row two holds the rating range and Clear Filters. Between `md` and `xl` the row-one fields use a two-column grid; on mobile everything stacks in one column. The country search input and the country select now share one bordered rounded control, so the search filters the same natively scrollable option list the selection comes from, and search and selection can be reset independently. The details hero got `min-h-[560px] sm:min-h-[680px] lg:min-h-[760px]`, letting the background trailer cover the title, metadata and Director block, while the content keeps flowing past the minimum if it grows taller. The Discover banner resolves the featured movie's trailer when the featured movie changes (skipping a refetch for the same movie), still mounts the embed only while the banner is on screen, fetches a trailer even when the featured movie only has a poster, and falls back to artwork when no trailer exists.
+- **Alternatives:** An expandable filter panel (the bar must stay visible), a native two-handle range input (not supported by HTML), a fully custom country dropdown (the paired search field plus native select keeps keyboard behaviour and scrollbar for free), or a fixed hero height (content would be clipped or stretched).
+- **Consequences:** Filters, sorting, search, pagination, details navigation and Watchlist/Watched behaviour are unchanged; the filter bar takes more vertical space on small screens but never overflows horizontally. Resolving the Discover banner trailer costs one cached details request per featured movie.
+
 ### 2026-12-14 — Year and rating ranges, full country list, brighter trailer backgrounds
 
 - **Context:** The filter bar offered single-year and minimum-rating dropdowns, and the country filter only listed countries from the current TMDB page. Users needed arbitrary inclusive year and rating ranges, the full set of production countries, and trailer backgrounds that were visible behind the existing text.
