@@ -138,6 +138,54 @@ const server = createServer((request, response) => {
     return;
   }
 
+  // TMDB's configuration endpoint returns every country its data can reference.
+  // The fixture adds more than the current page contains, so the country filter
+  // is not limited to one page.
+  if (url.pathname === '/3/configuration/countries') {
+    const countries = new Set<string>();
+    for (const movie of fixtureMovies) {
+      for (const country of movie.productionCountries ?? []) countries.add(country);
+    }
+    for (const country of [
+      'Argentina',
+      'Australia',
+      'Austria',
+      'Belgium',
+      'Brazil',
+      'Canada',
+      'China',
+      'Denmark',
+      'Finland',
+      'France',
+      'Germany',
+      'Iceland',
+      'India',
+      'Ireland',
+      'Italy',
+      'Mexico',
+      'Netherlands',
+      'New Zealand',
+      'Norway',
+      'Poland',
+      'Portugal',
+      'Spain',
+      'Sweden',
+      'Switzerland',
+    ]) {
+      countries.add(country);
+    }
+
+    sendJson(
+      response,
+      200,
+      [...countries].sort((left, right) => left.localeCompare(right)).map((name) => ({
+        iso_3166_1: name.slice(0, 2).toUpperCase(),
+        english_name: name,
+      })),
+    );
+    return;
+  }
+
   if (url.pathname === '/3/search/movie') {
     const query = (url.searchParams.get('query') ?? '').trim().toLowerCase();
     const matches =

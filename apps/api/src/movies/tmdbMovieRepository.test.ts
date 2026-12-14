@@ -337,6 +337,44 @@ describe('TmdbMovieRepository release years', () => {
   });
 });
 
+describe('TmdbMovieRepository production countries', () => {
+  it('maps readable country names from the TMDB configuration and caches them', async () => {
+    const fetchMock = createFetchMock((url) => {
+      if (url.pathname !== '/3/configuration/countries') {
+        return jsonResponse({ status_message: 'Not found' }, 404);
+      }
+
+      return jsonResponse([
+        { iso_3166_1: 'US', english_name: 'United States of America', native_name: 'États-Unis' },
+        { iso_3166_1: 'JP', english_name: 'Japan' },
+        { iso_3166_1: 'KR', english_name: 'South Korea' },
+        { iso_3166_1: 'ZZ', native_name: 'No English name' },
+        { iso_3166_1: '', english_name: '   ' },
+        null,
+      ]);
+    });
+    const repository = new TmdbMovieRepository({ apiKey: 'test-key', fetch: fetchMock });
+
+    await expect(repository.listProductionCountries()).resolves.toEqual([
+      'Japan',
+      'South Korea',
+      'United States of America',
+      'ZZ',
+    ]);
+    expect(fetchMock).toHaveBeenCalledOnce();
+
+    await repository.listProductionCountries();
+    expect(fetchMock).toHaveBeenCalledOnce();
+  });
+
+  it('rejects with a TMDB error when the country list cannot be loaded', async () => {
+    const fetchMock = createFetchMock(() => jsonResponse({ status_message: 'Down' }, 500));
+    const repository = new TmdbMovieRepository({ apiKey: 'test-key', fetch: fetchMock });
+
+    await expect(repository.listProductionCountries()).rejects.toBeInstanceOf(TmdbApiError);
+  });
+});
+
 describe('TmdbMovieRepository search', () => {
   it('searches TMDB by title, maps genres and passes the requested page', async () => {
     const fetchMock = createFetchMock((url) => {

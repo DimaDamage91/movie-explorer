@@ -6,61 +6,79 @@ test('user can combine filters and clear them', async ({ page }) => {
   const movieCards = page.locator('main li');
   await expect(movieCards).toHaveCount(20);
 
-  // The year filter lists the actual catalog years, newest first, and is wide
-  // enough to scroll instead of only showing the current page.
-  const yearOptions = page.getByLabel('Year').locator('option');
-  await expect(yearOptions.first()).toHaveText('All years');
-  await expect(yearOptions.nth(1)).toHaveText('2024');
-  expect(await yearOptions.count()).toBeGreaterThan(10);
+  // The country filter lists every country from TMDB, not just the page.
+  const countryOptions = page.getByLabel('Country').locator('option');
+  expect(await countryOptions.count()).toBeGreaterThan(10);
 
-  await page.getByLabel('Year').selectOption('2008');
+  await page.getByLabel('From year').fill('2008');
+  await page.getByLabel('To year').fill('2008');
   await expect(movieCards).toHaveCount(1);
   await expect(page.getByRole('heading', { level: 3, name: 'The Dark Knight' })).toBeVisible();
 
   await page.getByLabel('Genre').selectOption('Action');
-  await page.getByLabel('Rating').selectOption('5');
+  await page.getByLabel('Minimum rating').fill('5');
   await page.getByLabel('Country').selectOption('United States of America');
   await expect(movieCards).toHaveCount(1);
   await expect(page.getByText('1 movie')).toBeVisible();
 
   await page.getByRole('button', { name: 'Clear Filters' }).click();
   await expect(movieCards).toHaveCount(20);
-  await expect(page.getByLabel('Year')).toHaveValue('all');
+  await expect(page.getByLabel('From year')).toHaveValue('');
+  await expect(page.getByLabel('To year')).toHaveValue('');
   await expect(page.getByLabel('Genre')).toHaveValue('all');
   await expect(page.getByLabel('Country')).toHaveValue('all');
-  await expect(page.getByLabel('Rating')).toHaveValue('all');
+  await expect(page.getByLabel('Minimum rating')).toHaveValue('0');
+  await expect(page.getByLabel('Maximum rating')).toHaveValue('10');
   await expect(page.getByLabel('Sort by')).toHaveValue('rating');
 });
 
-test('user can filter movies by production country', async ({ page }) => {
+test('user can filter movies by production country and search the country list', async ({
+  page,
+}) => {
   await page.goto('/');
 
   const movieCards = page.locator('main li');
   await expect(movieCards).toHaveCount(20);
 
+  await page.getByLabel('Search countries').fill('japan');
   await page.getByLabel('Country').selectOption('Japan');
   await expect(movieCards).toHaveCount(1);
   await expect(page.getByRole('heading', { level: 3, name: 'Spirited Away' })).toBeVisible();
 
+  await page.getByLabel('Search countries').fill('south');
   await page.getByLabel('Country').selectOption('South Korea');
   await expect(movieCards).toHaveCount(1);
   await expect(page.getByRole('heading', { level: 3, name: 'Parasite' })).toBeVisible();
 
+  await page.getByLabel('Search countries').fill('');
   await page.getByLabel('Country').selectOption('all');
   await expect(movieCards).toHaveCount(20);
 });
 
-test('every rating threshold is available and does not hide popular movies', async ({ page }) => {
+test('user can filter an inclusive rating range, including decimals and one value', async ({
+  page,
+}) => {
   await page.goto('/');
 
   const movieCards = page.locator('main li');
   await expect(movieCards).toHaveCount(20);
 
-  // Fixture movies are all rated 7.0 or higher, so every threshold matches them.
-  for (const value of ['5', '4', '3', '2', '1']) {
-    await page.getByLabel('Rating').selectOption(value);
-    await expect(movieCards).toHaveCount(20);
-  }
+  await page.getByLabel('Minimum rating').fill('8.1');
+  await page.getByLabel('Maximum rating').fill('8.2');
+  await expect(page.getByLabel('Minimum rating')).toHaveValue('8.1');
+  await expect(page.getByLabel('Maximum rating')).toHaveValue('8.2');
+  // The first page has four movies rated 8.1 or 8.2.
+  await expect(movieCards).toHaveCount(4);
+
+  // Identical boundaries keep movies with exactly that rating.
+  await page.getByLabel('Minimum rating').fill('8.0');
+  await page.getByLabel('Maximum rating').fill('8.0');
+  await expect(movieCards).toHaveCount(1);
+  await expect(page.getByRole('heading', { level: 3, name: 'Toy Story' })).toBeVisible();
+
+  await page.getByLabel('Minimum rating').fill('0');
+  await page.getByLabel('Maximum rating').fill('10');
+  await expect(movieCards).toHaveCount(20);
 });
 
 test('search, filters and sorting work together', async ({ page }) => {
@@ -72,16 +90,19 @@ test('search, filters and sorting work together', async ({ page }) => {
   await page.getByLabel('Search by title').fill('dark');
   await expect(movieCards).toHaveCount(1);
 
-  await page.getByLabel('Year').selectOption('2008');
+  await page.getByLabel('From year').fill('2008');
+  await page.getByLabel('To year').fill('2008');
   await expect(movieCards).toHaveCount(1);
 
   await page.getByLabel('Sort by').selectOption('title');
   await expect(movieCards).toHaveCount(1);
   await expect(page.getByLabel('Search by title')).toHaveValue('dark');
-  await expect(page.getByLabel('Year')).toHaveValue('2008');
+  await expect(page.getByLabel('From year')).toHaveValue('2008');
+  await expect(page.getByLabel('To year')).toHaveValue('2008');
 
-  // The Dark Knight is from 2008, so the 1999 year cannot match it.
-  await page.getByLabel('Year').selectOption('1999');
+  // The Dark Knight is from 2008, so a 1999-only range cannot match it.
+  await page.getByLabel('From year').fill('1999');
+  await page.getByLabel('To year').fill('1999');
   await expect(page.getByText('No movies match your filters')).toBeVisible();
   await expect(movieCards).toHaveCount(0);
 

@@ -18,6 +18,8 @@ const MAX_DETAILS_CONCURRENCY = 6;
 // first pages of the popular catalog. The result is cached for a day.
 const RELEASE_YEAR_PAGES = 5;
 const RELEASE_YEARS_TTL_MS = 24 * 60 * 60 * 1000;
+// TMDB's configuration endpoint lists every country its data can reference.
+const COUNTRY_LIST_TTL_MS = 24 * 60 * 60 * 1000;
 
 export type TmdbFetch = (
   input: string | URL | Request,
@@ -143,6 +145,25 @@ function mapGenreIds(value: unknown, genreNames: Map<number, string>): string[] 
     .filter((name): name is string => name !== undefined);
 
   return names.length > 0 ? names : undefined;
+}
+
+// TMDB's /configuration/countries response is an array of
+// { iso_3166_1, english_name, native_name } records.
+function mapCountryList(payload: unknown): string[] {
+  if (!Array.isArray(payload)) return [];
+
+  const names = new Set<string>();
+  for (const entry of payload) {
+    if (!isRecord(entry)) continue;
+
+    const name =
+      asNonEmptyString(entry.english_name) ??
+      asNonEmptyString(entry.name) ??
+      asNonEmptyString(entry.iso_3166_1);
+    if (name !== null) names.add(name);
+  }
+
+  return [...names].sort((left, right) => left.localeCompare(right));
 }
 
 // TMDB returns production countries as { iso_3166_1, name }. The readable name
@@ -357,6 +378,9 @@ export class TmdbMovieRepository implements MovieRepository {
   private releaseYears: number[] | null = null;
   private releaseYearsExpiresAt = 0;
   private pendingReleaseYears: Promise<number[]> | null = null;
+  private productionCountries: string[] | null = null;
+  private productionCountriesExpiresAt = 0;
+  private pendingProductionCountries: Promise<string[]> | null = null;
 
   constructor(options: TmdbMovieRepositoryOptions = {}) {
     this.apiKey = options.apiKey;
@@ -440,6 +464,28 @@ export class TmdbMovieRepository implements MovieRepository {
       });
 
     this.pendingReleaseYears = pending;
+    return pending;
+  }
+
+  async listProductionCountries(): Promise<string[]> {
+    const now = Date.now();
+    if (this.productionCountries !== null && now < this.productionCountriesExpiresAt) {
+      return this.productionCountries;
+    }
+    if (this.pendingProductionCountries !== null) return this.pendingProductionCountries;
+
+    const pending = this.request('configuration/countries', {})
+      .then((payload) => {
+        const countries = mapCountryList(payload);
+        this.productionCountries = countries;
+        this.productionCountriesExpiresAt = Date.now() + COUNTRY_LIST_TTL_MS;
+        return countries;
+      })
+      .finally(() => {
+        this.pendingProductionCountries = null;
+      });
+
+    this.pendingProductionCountries = pending;
     return pending;
   }
 

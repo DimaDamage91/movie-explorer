@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import App from './App.tsx';
 
@@ -961,20 +961,24 @@ describe('App filters and sorting', () => {
   it('combines year, genre, country and rating filters and clears them', async () => {
     await renderCatalog();
 
-    fireEvent.change(screen.getByLabelText('Year'), { target: { value: '2022' } });
+    fireEvent.change(screen.getByLabelText('From year'), { target: { value: '2022' } });
+    fireEvent.change(screen.getByLabelText('To year'), { target: { value: '2022' } });
     expect(visibleMovieTitles()).toEqual(['Beta Drama', 'Gamma Action']);
     expect(screen.getByText('2 movies')).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('Genre'), { target: { value: 'Action' } });
     expect(visibleMovieTitles()).toEqual(['Gamma Action']);
+    // Changing another filter keeps the selected year range.
+    expect(screen.getByLabelText('From year')).toHaveValue(2022);
+    expect(screen.getByLabelText('To year')).toHaveValue(2022);
 
     fireEvent.change(screen.getByLabelText('Country'), {
       target: { value: 'United Kingdom' },
     });
     expect(visibleMovieTitles()).toEqual(['Gamma Action']);
 
-    // Gamma Action is rated 3.5, so a 4.0+ minimum hides it.
-    fireEvent.change(screen.getByLabelText('Rating'), { target: { value: '4' } });
+    // Gamma Action is rated 3.5, so a 4.0 minimum hides it.
+    fireEvent.change(screen.getByLabelText('Minimum rating'), { target: { value: '4' } });
     expect(await screen.findByText('No movies match your filters')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear Filters' }));
@@ -985,38 +989,159 @@ describe('App filters and sorting', () => {
       'Gamma Action',
       'Delta Comedy',
     ]);
-    expect(screen.getByLabelText('Year')).toHaveValue('all');
+    expect(screen.getByLabelText('From year')).toHaveValue(null);
+    expect(screen.getByLabelText('To year')).toHaveValue(null);
     expect(screen.getByLabelText('Genre')).toHaveValue('all');
     expect(screen.getByLabelText('Country')).toHaveValue('all');
-    expect(screen.getByLabelText('Rating')).toHaveValue('all');
+    expect(screen.getByLabelText('Minimum rating')).toHaveValue(0);
+    expect(screen.getByLabelText('Maximum rating')).toHaveValue(10);
     expect(screen.getByLabelText('Sort by')).toHaveValue('rating');
   });
 
-  it('applies every rating threshold as a minimum rating', async () => {
+  it('filters an inclusive year range and allows one open boundary', async () => {
     await renderCatalog();
 
-    fireEvent.change(screen.getByLabelText('Rating'), { target: { value: '5' } });
-    expect(visibleMovieTitles()).toEqual(['Alpha Action']);
+    fireEvent.change(screen.getByLabelText('From year'), { target: { value: '2020' } });
+    fireEvent.change(screen.getByLabelText('To year'), { target: { value: '2027' } });
+    expect(visibleMovieTitles()).toEqual(['Beta Drama', 'Gamma Action']);
 
-    fireEvent.change(screen.getByLabelText('Rating'), { target: { value: '4' } });
-    expect(visibleMovieTitles()).toEqual(['Alpha Action', 'Beta Drama']);
+    // A single year is selected by using it as both boundaries.
+    fireEvent.change(screen.getByLabelText('From year'), { target: { value: '2022' } });
+    fireEvent.change(screen.getByLabelText('To year'), { target: { value: '2022' } });
+    expect(visibleMovieTitles()).toEqual(['Beta Drama', 'Gamma Action']);
 
-    fireEvent.change(screen.getByLabelText('Rating'), { target: { value: '3' } });
-    expect(visibleMovieTitles()).toEqual(['Alpha Action', 'Beta Drama', 'Gamma Action']);
+    // Only an upper boundary hides newer movies and keeps old ones.
+    fireEvent.change(screen.getByLabelText('From year'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('To year'), { target: { value: '2008' } });
+    expect(visibleMovieTitles()).toEqual(['Alpha Action', 'Delta Comedy']);
 
-    fireEvent.change(screen.getByLabelText('Rating'), { target: { value: '2' } });
-    expect(visibleMovieTitles()).toEqual(['Alpha Action', 'Beta Drama', 'Gamma Action']);
+    // Only a lower boundary hides older movies and keeps newer ones.
+    fireEvent.change(screen.getByLabelText('From year'), { target: { value: '2010' } });
+    fireEvent.change(screen.getByLabelText('To year'), { target: { value: '' } });
+    expect(visibleMovieTitles()).toEqual(['Beta Drama', 'Gamma Action']);
 
-    fireEvent.change(screen.getByLabelText('Rating'), { target: { value: '1' } });
-    expect(visibleMovieTitles()).toEqual(['Alpha Action', 'Beta Drama', 'Gamma Action']);
+    // The minimum can never pass the maximum: the other boundary is clamped.
+    fireEvent.change(screen.getByLabelText('From year'), { target: { value: '1990' } });
+    fireEvent.change(screen.getByLabelText('To year'), { target: { value: '1999' } });
+    fireEvent.change(screen.getByLabelText('From year'), { target: { value: '2022' } });
+    expect(screen.getByLabelText('To year')).toHaveValue(2022);
+    expect(visibleMovieTitles()).toEqual(['Beta Drama', 'Gamma Action']);
+  });
 
-    fireEvent.change(screen.getByLabelText('Rating'), { target: { value: 'all' } });
+  it('shows a validation message for an incomplete or out-of-range year', async () => {
+    await renderCatalog();
+
+    fireEvent.change(screen.getByLabelText('From year'), { target: { value: '20' } });
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Enter a year between 1800 and 2100.',
+    );
+    // An invalid year does not silently filter the list.
     expect(visibleMovieTitles()).toEqual([
       'Alpha Action',
       'Beta Drama',
       'Gamma Action',
       'Delta Comedy',
     ]);
+
+    fireEvent.change(screen.getByLabelText('From year'), { target: { value: '2500' } });
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Enter a year between 1800 and 2100.',
+    );
+
+    fireEvent.change(screen.getByLabelText('From year'), { target: { value: '' } });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('filters an inclusive rating range with decimal and identical boundaries', async () => {
+    await renderCatalog();
+
+    // The default 0–10 range means all ratings, including the unrated movie.
+    expect(visibleMovieTitles()).toEqual([
+      'Alpha Action',
+      'Beta Drama',
+      'Gamma Action',
+      'Delta Comedy',
+    ]);
+
+    fireEvent.change(screen.getByLabelText('Minimum rating'), { target: { value: '5' } });
+    fireEvent.change(screen.getByLabelText('Maximum rating'), { target: { value: '8' } });
+    expect(visibleMovieTitles()).toEqual(['Alpha Action']);
+
+    // 4.5 and 5.5 are both inside 4.5–5.5 (inclusive, decimals allowed).
+    fireEvent.change(screen.getByLabelText('Minimum rating'), { target: { value: '4.5' } });
+    fireEvent.change(screen.getByLabelText('Maximum rating'), { target: { value: '5.5' } });
+    expect(visibleMovieTitles()).toEqual(['Alpha Action', 'Beta Drama']);
+
+    // Identical boundaries keep only movies with exactly that rating.
+    fireEvent.change(screen.getByLabelText('Minimum rating'), { target: { value: '4.5' } });
+    fireEvent.change(screen.getByLabelText('Maximum rating'), { target: { value: '4.5' } });
+    expect(visibleMovieTitles()).toEqual(['Beta Drama']);
+
+    // A minimum cannot exceed the maximum; the maximum follows it.
+    fireEvent.change(screen.getByLabelText('Maximum rating'), { target: { value: '3' } });
+    fireEvent.change(screen.getByLabelText('Minimum rating'), { target: { value: '8' } });
+    expect(screen.getByLabelText('Maximum rating')).toHaveValue(8);
+    expect(screen.getByText('No movies match your filters')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Minimum rating'), { target: { value: '0' } });
+    fireEvent.change(screen.getByLabelText('Maximum rating'), { target: { value: '10' } });
+    expect(visibleMovieTitles()).toEqual([
+      'Alpha Action',
+      'Beta Drama',
+      'Gamma Action',
+      'Delta Comedy',
+    ]);
+  });
+
+  it('uses the rating slider to adjust the same range', async () => {
+    await renderCatalog();
+
+    fireEvent.change(screen.getByLabelText('Rating range minimum'), { target: { value: '5' } });
+    expect(screen.getByLabelText('Minimum rating')).toHaveValue(5);
+    expect(visibleMovieTitles()).toEqual(['Alpha Action']);
+
+    fireEvent.change(screen.getByLabelText('Rating range maximum'), { target: { value: '5.5' } });
+    expect(screen.getByLabelText('Maximum rating')).toHaveValue(5.5);
+    expect(visibleMovieTitles()).toEqual(['Alpha Action']);
+  });
+
+  it('lists every production country and lets the country list be searched', async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/movies/countries') {
+        return Promise.resolve(
+          jsonResponse({
+            countries: [
+              'Argentina',
+              'Japan',
+              'South Korea',
+              'United States of America',
+              'Zimbabwe',
+            ],
+          }),
+        );
+      }
+      return Promise.resolve(jsonResponse({ movies: catalog }));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Alpha Action' });
+
+    const countrySelect = screen.getByLabelText('Country');
+    expect(await within(countrySelect).findByRole('option', { name: 'Zimbabwe' })).toBeInTheDocument();
+    // Countries from the TMDB configuration widen the list beyond this page.
+    expect(within(countrySelect).getByRole('option', { name: 'Argentina' })).toBeInTheDocument();
+    expect(within(countrySelect).getAllByRole('option').length).toBeGreaterThan(4);
+
+    fireEvent.change(screen.getByLabelText('Search countries'), { target: { value: 'japan' } });
+    expect(within(countrySelect).getByRole('option', { name: 'Japan' })).toBeInTheDocument();
+    expect(
+      within(countrySelect).queryByRole('option', { name: 'Argentina' }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.change(countrySelect, { target: { value: 'Japan' } });
+    expect(visibleMovieTitles()).toEqual(['Delta Comedy']);
   });
 
   it('sorts by rating, release date and title without a popularity option', async () => {
@@ -1053,7 +1178,7 @@ describe('App filters and sorting', () => {
     await renderCatalog();
 
     fireEvent.change(screen.getByLabelText('Search by title'), { target: { value: 'a' } });
-    fireEvent.change(screen.getByLabelText('Year'), { target: { value: '2022' } });
+    fireEvent.change(screen.getByLabelText('From year'), { target: { value: '2022' } });
     fireEvent.change(screen.getByLabelText('Genre'), { target: { value: 'Action' } });
 
     expect(visibleMovieTitles()).toEqual(['Gamma Action']);
@@ -1062,7 +1187,7 @@ describe('App filters and sorting', () => {
 
     expect(visibleMovieTitles()).toEqual(['Gamma Action']);
     expect(screen.getByLabelText('Search by title')).toHaveValue('a');
-    expect(screen.getByLabelText('Year')).toHaveValue('2022');
+    expect(screen.getByLabelText('From year')).toHaveValue(2022);
     expect(screen.getByLabelText('Genre')).toHaveValue('Action');
   });
 });

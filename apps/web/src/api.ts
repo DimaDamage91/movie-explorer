@@ -102,6 +102,23 @@ export async function fetchMovieDetails(id: number, signal?: AbortSignal): Promi
   return data.movie;
 }
 
+// Every production country TMDB knows about, as readable names. The backend
+// caches the list, so the country filter is not limited to the current page.
+export async function fetchProductionCountries(signal?: AbortSignal): Promise<string[]> {
+  const response = await fetch('/api/movies/countries', { signal });
+
+  if (!response.ok) {
+    throw new Error(`Request failed with status ${response.status}`);
+  }
+
+  const data = (await response.json()) as { countries?: unknown };
+  if (!Array.isArray(data.countries)) return [];
+
+  return data.countries.filter(
+    (country): country is string => typeof country === 'string' && country.trim() !== '',
+  );
+}
+
 // Release years that occur in the catalog, newest first. The backend derives
 // them from TMDB and caches them, so the year filter is not limited to one page.
 export async function fetchReleaseYears(signal?: AbortSignal): Promise<number[]> {

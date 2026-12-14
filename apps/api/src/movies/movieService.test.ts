@@ -24,15 +24,27 @@ function createRepository() {
   );
   const getMovieById = vi.fn<(id: number) => Promise<Movie | null>>(async () => movie);
   const listReleaseYears = vi.fn<() => Promise<number[]>>(async () => [2024, 2020]);
+  const listProductionCountries = vi.fn<() => Promise<string[]>>(async () => [
+    'Japan',
+    'United States of America',
+  ]);
 
   const repository: MovieRepository = {
     listMovies,
     searchMovies,
     getMovieById,
     listReleaseYears,
+    listProductionCountries,
   };
 
-  return { repository, listMovies, searchMovies, getMovieById, listReleaseYears };
+  return {
+    repository,
+    listMovies,
+    searchMovies,
+    getMovieById,
+    listReleaseYears,
+    listProductionCountries,
+  };
 }
 
 describe('MovieService', () => {
@@ -124,5 +136,26 @@ describe('MovieService listReleaseYears', () => {
     const service = new MovieService(repository);
 
     await expect(service.listReleaseYears()).rejects.toThrow('TMDB down');
+  });
+});
+
+describe('MovieService listProductionCountries', () => {
+  it('returns the production countries from the repository', async () => {
+    const { repository, listProductionCountries } = createRepository();
+    const service = new MovieService(repository);
+
+    await expect(service.listProductionCountries()).resolves.toEqual([
+      'Japan',
+      'United States of America',
+    ]);
+    expect(listProductionCountries).toHaveBeenCalledOnce();
+  });
+
+  it('propagates repository errors', async () => {
+    const { repository, listProductionCountries } = createRepository();
+    listProductionCountries.mockRejectedValueOnce(new Error('TMDB down'));
+    const service = new MovieService(repository);
+
+    await expect(service.listProductionCountries()).rejects.toThrow('TMDB down');
   });
 });

@@ -91,6 +91,15 @@ app.get('/api/movies/years', async (_request, response) => {
   }
 });
 
+app.get('/api/movies/countries', async (_request, response) => {
+  try {
+    const countries = await movieService.listProductionCountries();
+    response.json({ countries });
+  } catch (error) {
+    sendMovieError(response, error, 'Failed to load production countries');
+  }
+});
+
 app.get('/api/movies/:id', async (request, response) => {
   const rawId = request.params.id;
   const id = Number(rawId);

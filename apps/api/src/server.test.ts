@@ -211,6 +211,52 @@ describe('GET /api/movies/years', () => {
   });
 });
 
+describe('GET /api/movies/countries', () => {
+  it('responds with the production countries from the provider', async () => {
+    const spy = vi
+      .spyOn(movieService, 'listProductionCountries')
+      .mockResolvedValueOnce(['Japan', 'United States of America']);
+
+    const response = await request(app).get('/api/movies/countries');
+
+    expect(response.status).toBe(200);
+    expect(response.headers['content-type']).toMatch(/application\/json/);
+    expect(response.body).toEqual({ countries: ['Japan', 'United States of America'] });
+    expect(spy).toHaveBeenCalledOnce();
+  });
+
+  it('responds with 503 when the movie provider is not configured', async () => {
+    vi.spyOn(movieService, 'listProductionCountries').mockRejectedValueOnce(
+      new TmdbConfigurationError(),
+    );
+
+    const response = await request(app).get('/api/movies/countries');
+
+    expect(response.status).toBe(503);
+    expect(response.body).toEqual({ error: 'Movie data provider is not configured' });
+  });
+
+  it('responds with 502 when the movie provider fails', async () => {
+    vi.spyOn(movieService, 'listProductionCountries').mockRejectedValueOnce(
+      new TmdbApiError('TMDB request failed with status 500.'),
+    );
+
+    const response = await request(app).get('/api/movies/countries');
+
+    expect(response.status).toBe(502);
+    expect(response.body).toEqual({ error: 'Movie data provider is unavailable' });
+  });
+
+  it('responds with 500 for unexpected errors', async () => {
+    vi.spyOn(movieService, 'listProductionCountries').mockRejectedValueOnce(new Error('boom'));
+
+    const response = await request(app).get('/api/movies/countries');
+
+    expect(response.status).toBe(500);
+    expect(response.body).toEqual({ error: 'Failed to load production countries' });
+  });
+});
+
 describe('GET /api/movies/:id', () => {
   it('responds with a movie when it exists', async () => {
     const spy = vi.spyOn(movieService, 'getMovieById').mockResolvedValueOnce(sampleMovie);

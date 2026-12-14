@@ -6,4 +6,6 @@ export interface MovieRepository {
   getMovieById(id: number): Promise<Movie | null>;
   // Release years that actually occur in the catalog, newest first.
   listReleaseYears(): Promise<number[]>;
+  // Readable names of every production country the provider knows about.
+  listProductionCountries(): Promise<string[]>;
 }

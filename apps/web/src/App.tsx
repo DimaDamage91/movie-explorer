@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import {
   fetchMovieDetails,
   fetchMovies,
-  fetchReleaseYears,
+  fetchProductionCountries,
   type Movie,
   type MovieVideo,
 } from './api.ts';
@@ -37,9 +37,11 @@ const NEUTRAL_BADGE =
   'inline-flex items-center rounded-full border border-line bg-graphite-deep/80 px-3 py-1 text-xs font-semibold text-ink';
 const FILTER_LABEL =
   'flex flex-col gap-1 text-[0.7rem] font-semibold tracking-[0.15em] text-muted uppercase';
+const FILTER_GROUP_LABEL = 'text-[0.7rem] font-semibold tracking-[0.15em] text-muted uppercase';
+const FILTER_INPUT = `rounded-lg border border-line bg-card px-2 py-1.5 text-sm font-medium text-ink transition duration-200 hover:border-accent/50 focus:border-accent focus:outline-none ${FOCUS_RING}`;
 const FILTER_SELECT = `rounded-lg border border-line bg-card px-3 py-1.5 text-sm font-medium text-ink transition duration-200 hover:border-accent/50 focus:border-accent focus:outline-none ${FOCUS_RING}`;
 
-// The year, genre, country and rating filters use "all" to mean "no restriction".
+// The genre and country filters use "all" to mean "no restriction".
 const ALL_FILTER = 'all';
 
 type SortOption = 'rating' | 'releaseDate' | 'title';
@@ -47,14 +49,12 @@ type SortOption = 'rating' | 'releaseDate' | 'title';
 // default once popularity is no longer available as an explicit sort option.
 const DEFAULT_SORT: SortOption = 'rating';
 
-const RATING_FILTERS = [
-  { value: ALL_FILTER, label: 'All ratings' },
-  { value: '5', label: '5.0+' },
-  { value: '4', label: '4.0+' },
-  { value: '3', label: '3.0+' },
-  { value: '2', label: '2.0+' },
-  { value: '1', label: '1.0+' },
-];
+// Year and rating ranges are inclusive. Year inputs only accept complete,
+// plausible years; the rating range follows TMDB's 0–10 scale.
+const MIN_FILTER_YEAR = 1800;
+const MAX_FILTER_YEAR = 2100;
+const MIN_RATING = 0;
+const MAX_RATING = 10;
 
 type MoviesStatus =
   | { state: 'loading' }
@@ -114,14 +114,6 @@ function formatCast(cast: string[] | undefined): string[] {
 
 // Filter options come from the actual movies on the current page, so no
 // hard-coded genre or country lists are needed.
-function availableReleaseYears(movies: Movie[]): number[] {
-  const years = new Set<number>();
-  for (const movie of movies) {
-    if (movie.releaseYear !== null) years.add(movie.releaseYear);
-  }
-  return [...years].sort((left, right) => right - left);
-}
-
 function availableGenres(movies: Movie[]): string[] {
   const genres = new Set<string>();
   for (const movie of movies) {
@@ -138,8 +130,42 @@ function availableCountries(movies: Movie[]): string[] {
   return [...countries].sort((left, right) => left.localeCompare(right));
 }
 
-function mergeSortedValues(primary: number[], extra: number[]): number[] {
-  return [...new Set([...primary, ...extra])].sort((left, right) => right - left);
+function mergeStringValues(primary: string[], extra: string[]): string[] {
+  const values = [...primary, ...extra]
+    .map((value) => value.trim())
+    .filter((value) => value !== '');
+  return [...new Set(values)].sort((left, right) => left.localeCompare(right));
+}
+
+// Year inputs are kept as text so an empty field means "no boundary". Only a
+// complete, in-range year becomes an active filter.
+function sanitizeYearInput(value: string): string {
+  return value.replace(/[^0-9]/g, '').slice(0, 4);
+}
+
+function parseFilterYear(value: string): number | null {
+  if (!/^[0-9]{4}$/.test(value)) return null;
+  const year = Number(value);
+  return year >= MIN_FILTER_YEAR && year <= MAX_FILTER_YEAR ? year : null;
+}
+
+function isYearInputValid(value: string): boolean {
+  return value === '' || parseFilterYear(value) !== null;
+}
+
+function clampRating(value: number): number {
+  return Math.min(MAX_RATING, Math.max(MIN_RATING, value));
+}
+
+function parseRatingInput(value: string): number | null {
+  const trimmed = value.trim();
+  if (trimmed === '') return null;
+  const rating = Number(trimmed);
+  return Number.isFinite(rating) ? clampRating(rating) : null;
+}
+
+function formatRatingBound(value: number): string {
+  return String(value);
 }
 
 // Cards stay readable by showing at most two countries and summarising the rest.
@@ -535,9 +561,169 @@ export function TrailerBackdrop({ title, trailer }: { title: string; trailer: Mo
         title={`${title} trailer background`}
         tabIndex={-1}
         allow="autoplay; encrypted-media; picture-in-picture"
-        className="absolute top-1/2 left-1/2 h-[56.25vw] w-[177.78vh] min-h-full min-w-full -translate-x-1/2 -translate-y-1/2 border-0"
+        className="absolute top-1/2 left-1/2 h-[56.25vw] w-[177.78vh] min-h-full min-w-full -translate-x-1/2 -translate-y-1/2 border-0 brightness-115 saturate-[1.1] contrast-[1.04]"
       />
     </div>
+  );
+}
+
+// A compact, inclusive year range. An empty field means "no boundary".
+function YearRangeFilter({
+  from,
+  to,
+  onFromChange,
+  onToChange,
+}: {
+  from: string;
+  to: string;
+  onFromChange: (value: string) => void;
+  onToChange: (value: string) => void;
+}) {
+  const invalid = !isYearInputValid(from) || !isYearInputValid(to);
+
+  return (
+    <fieldset className="flex min-w-0 flex-col gap-1">
+      <legend className={FILTER_GROUP_LABEL}>Year</legend>
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-1">
+          <label htmlFor="filter-year-from" className="text-xs font-medium text-muted">
+            From
+          </label>
+          <input
+            id="filter-year-from"
+            type="number"
+            inputMode="numeric"
+            min={MIN_FILTER_YEAR}
+            max={MAX_FILTER_YEAR}
+            step={1}
+            placeholder="Any"
+            aria-label="From year"
+            value={from}
+            onChange={(event) => onFromChange(event.target.value)}
+            className={`${FILTER_INPUT} w-20`}
+          />
+        </div>
+        <div className="flex items-center gap-1">
+          <label htmlFor="filter-year-to" className="text-xs font-medium text-muted">
+            To
+          </label>
+          <input
+            id="filter-year-to"
+            type="number"
+            inputMode="numeric"
+            min={MIN_FILTER_YEAR}
+            max={MAX_FILTER_YEAR}
+            step={1}
+            placeholder="Any"
+            aria-label="To year"
+            value={to}
+            onChange={(event) => onToChange(event.target.value)}
+            className={`${FILTER_INPUT} w-20`}
+          />
+        </div>
+      </div>
+      {invalid && (
+        <p role="alert" className="text-[0.65rem] font-medium text-red-300">
+          Enter a year between {MIN_FILTER_YEAR} and {MAX_FILTER_YEAR}.
+        </p>
+      )}
+    </fieldset>
+  );
+}
+
+// A dual-handle rating slider plus precise numeric inputs. Both controls edit
+// the same inclusive 0–10 range, so a change in either place is applied at once.
+function RatingRangeFilter({
+  minInput,
+  maxInput,
+  min,
+  max,
+  onMinInputChange,
+  onMaxInputChange,
+  onMinBlur,
+  onMaxBlur,
+}: {
+  minInput: string;
+  maxInput: string;
+  min: number;
+  max: number;
+  onMinInputChange: (value: string) => void;
+  onMaxInputChange: (value: string) => void;
+  onMinBlur: () => void;
+  onMaxBlur: () => void;
+}) {
+  const fillLeft = (clampRating(min) / MAX_RATING) * 100;
+  const fillRight = 100 - (clampRating(max) / MAX_RATING) * 100;
+
+  return (
+    <fieldset className="flex min-w-0 flex-col gap-1">
+      <legend className={FILTER_GROUP_LABEL}>
+        Rating <span className="tracking-normal normal-case">(0–10)</span>
+      </legend>
+      <div className="flex items-center gap-2">
+        <input
+          type="number"
+          inputMode="decimal"
+          min={MIN_RATING}
+          max={MAX_RATING}
+          step={0.5}
+          aria-label="Minimum rating"
+          value={minInput}
+          onChange={(event) => onMinInputChange(event.target.value)}
+          onBlur={onMinBlur}
+          className={`${FILTER_INPUT} w-16`}
+        />
+        <span aria-hidden="true" className="text-xs text-muted">
+          to
+        </span>
+        <input
+          type="number"
+          inputMode="decimal"
+          min={MIN_RATING}
+          max={MAX_RATING}
+          step={0.5}
+          aria-label="Maximum rating"
+          value={maxInput}
+          onChange={(event) => onMaxInputChange(event.target.value)}
+          onBlur={onMaxBlur}
+          className={`${FILTER_INPUT} w-16`}
+        />
+        <span className="text-xs font-semibold text-muted">
+          {formatRatingBound(min)}–{formatRatingBound(max)}
+        </span>
+      </div>
+      <div className="relative mt-1 h-5 w-full min-w-36">
+        <div
+          aria-hidden="true"
+          className="absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 rounded-full bg-line"
+        />
+        <div
+          aria-hidden="true"
+          className="absolute top-1/2 h-1 -translate-y-1/2 rounded-full bg-accent"
+          style={{ left: `${fillLeft}%`, right: `${fillRight}%` }}
+        />
+        <input
+          type="range"
+          min={MIN_RATING}
+          max={MAX_RATING}
+          step={0.5}
+          aria-label="Rating range minimum"
+          value={clampRating(min)}
+          onChange={(event) => onMinInputChange(event.target.value)}
+          className="rating-range-input"
+        />
+        <input
+          type="range"
+          min={MIN_RATING}
+          max={MAX_RATING}
+          step={0.5}
+          aria-label="Rating range maximum"
+          value={clampRating(max)}
+          onChange={(event) => onMaxInputChange(event.target.value)}
+          className="rating-range-input"
+        />
+      </div>
+    </fieldset>
   );
 }
 
@@ -582,11 +768,11 @@ function HeroBanner({
       )}
       <div
         aria-hidden="true"
-        className="absolute inset-0 bg-gradient-to-r from-graphite-deep via-graphite-deep/80 to-graphite-deep/10"
+        className="absolute inset-0 bg-gradient-to-r from-graphite-deep/85 via-graphite-deep/35 to-transparent"
       />
       <div
         aria-hidden="true"
-        className="absolute inset-0 bg-gradient-to-t from-graphite-deep via-graphite-deep/20 to-transparent"
+        className="absolute inset-0 bg-gradient-to-t from-graphite-deep/95 via-graphite-deep/15 to-transparent"
       />
       <div className="relative mt-auto flex w-full max-w-3xl flex-col items-start gap-4 p-6 sm:p-10">
         <span className="inline-flex items-center rounded-full border border-accent/40 bg-accent/10 px-3 py-1 text-xs font-semibold tracking-[0.2em] text-accent uppercase">
@@ -802,13 +988,17 @@ export default function App() {
   const [activeSearch, setActiveSearch] = useState('');
   const [moviePage, setMoviePage] = useState(1);
   const [reloadToken, setReloadToken] = useState(0);
-  const [yearFilter, setYearFilter] = useState<string>(ALL_FILTER);
+  const [yearFrom, setYearFrom] = useState('');
+  const [yearTo, setYearTo] = useState('');
   const [genreFilter, setGenreFilter] = useState<string>(ALL_FILTER);
   const [countryFilter, setCountryFilter] = useState<string>(ALL_FILTER);
-  const [ratingFilter, setRatingFilter] = useState<string>(ALL_FILTER);
+  const [countrySearch, setCountrySearch] = useState('');
+  const [minRatingInput, setMinRatingInput] = useState(String(MIN_RATING));
+  const [maxRatingInput, setMaxRatingInput] = useState(String(MAX_RATING));
   const [sortBy, setSortBy] = useState<SortOption>(DEFAULT_SORT);
-  // Years from the catalog (not just the current page) fill the year filter.
-  const [catalogYears, setCatalogYears] = useState<number[]>([]);
+  // Every country TMDB knows about fills the country filter. The list falls
+  // back to the countries on the current page if that request fails.
+  const [catalogCountries, setCatalogCountries] = useState<string[]>([]);
   // The featured movie's trailer is loaded only for the Discover banner.
   const [featuredTrailer, setFeaturedTrailer] = useState<{
     movieId: number;
@@ -881,17 +1071,17 @@ export default function App() {
     return () => controller.abort();
   }, [reloadToken, activeSearch, moviePage]);
 
-  // The year filter lists actual catalog years, not only the current page.
+  // The country filter lists the countries TMDB knows, not only the current page.
   useEffect(() => {
     const controller = new AbortController();
 
-    fetchReleaseYears(controller.signal)
-      .then((years) => {
+    fetchProductionCountries(controller.signal)
+      .then((countries) => {
         if (controller.signal.aborted) return;
-        setCatalogYears(years);
+        setCatalogCountries(countries);
       })
       .catch(() => {
-        // The years from the current page still populate the filter.
+        // The countries from the current page still populate the filter.
       });
 
     return () => controller.abort();
@@ -984,11 +1174,60 @@ export default function App() {
     setMoviePage(nextPage);
   }
 
+  // Changing one year boundary clamps the other so the minimum can never pass
+  // the maximum. An empty field removes that boundary.
+  function handleYearFromChange(value: string) {
+    const next = sanitizeYearInput(value);
+    setYearFrom(next);
+
+    const from = parseFilterYear(next);
+    const to = parseFilterYear(yearTo);
+    if (from !== null && to !== null && from > to) setYearTo(next);
+  }
+
+  function handleYearToChange(value: string) {
+    const next = sanitizeYearInput(value);
+    setYearTo(next);
+
+    const from = parseFilterYear(yearFrom);
+    const to = parseFilterYear(next);
+    if (from !== null && to !== null && to < from) setYearFrom(next);
+  }
+
+  // Ratings are kept as text so the inputs can be cleared while typing and a
+  // decimal like "8.5" is not lost after the ".". Values are clamped on blur.
+  function handleMinRatingChange(value: string) {
+    setMinRatingInput(value);
+
+    const parsed = parseRatingInput(value);
+    if (parsed !== null && parsed > maxRating) setMaxRatingInput(value);
+  }
+
+  function handleMaxRatingChange(value: string) {
+    setMaxRatingInput(value);
+
+    const parsed = parseRatingInput(value);
+    if (parsed !== null && parsed < minRating) setMinRatingInput(value);
+  }
+
+  function normalizeMinRating() {
+    const parsed = parseRatingInput(minRatingInput);
+    if (parsed !== null) setMinRatingInput(String(parsed));
+  }
+
+  function normalizeMaxRating() {
+    const parsed = parseRatingInput(maxRatingInput);
+    if (parsed !== null) setMaxRatingInput(String(parsed));
+  }
+
   function handleClearFilters() {
-    setYearFilter(ALL_FILTER);
+    setYearFrom('');
+    setYearTo('');
     setGenreFilter(ALL_FILTER);
     setCountryFilter(ALL_FILTER);
-    setRatingFilter(ALL_FILTER);
+    setCountrySearch('');
+    setMinRatingInput(String(MIN_RATING));
+    setMaxRatingInput(String(MAX_RATING));
     setSortBy(DEFAULT_SORT);
   }
 
@@ -1017,40 +1256,50 @@ export default function App() {
   }
 
   const pageMovies = moviesStatus.state === 'ready' ? moviesStatus.movies : [];
-  const selectedYear = yearFilter === ALL_FILTER ? null : Number(yearFilter);
+  const minimumYear = parseFilterYear(yearFrom);
+  const maximumYear = parseFilterYear(yearTo);
   const selectedGenre = genreFilter === ALL_FILTER ? null : genreFilter;
   const selectedCountry = countryFilter === ALL_FILTER ? null : countryFilter;
-  const minimumRating = ratingFilter === ALL_FILTER ? null : Number(ratingFilter);
+  const minRating = parseRatingInput(minRatingInput) ?? MIN_RATING;
+  const maxRating = parseRatingInput(maxRatingInput) ?? MAX_RATING;
+  // The default 0–10 range means "all ratings", including movies without a rating.
+  const ratingRangeActive = minRating > MIN_RATING || maxRating < MAX_RATING;
 
   // Filters and sorting are applied to the movies already loaded from the API,
   // so searching, filtering and sorting never send extra requests.
   const filteredMovies = pageMovies.filter((movie) => {
-    if (selectedYear !== null && movie.releaseYear !== selectedYear) return false;
-    if (selectedGenre !== null && !(movie.genres ?? []).includes(selectedGenre)) return false;
     if (
-      selectedCountry !== null &&
-      !(movie.productionCountries ?? []).includes(selectedCountry)
+      minimumYear !== null &&
+      (movie.releaseYear === null || movie.releaseYear < minimumYear)
     ) {
       return false;
     }
-    if (minimumRating !== null && (movie.rating === null || movie.rating < minimumRating)) {
+    if (maximumYear !== null && (movie.releaseYear === null || movie.releaseYear > maximumYear)) {
+      return false;
+    }
+    if (selectedGenre !== null && !(movie.genres ?? []).includes(selectedGenre)) return false;
+    if (
+      selectedCountry !== null &&
+      !(movie.productionCountries ?? []).some(
+        (country) => country.trim().toLowerCase() === selectedCountry.trim().toLowerCase(),
+      )
+    ) {
+      return false;
+    }
+    if (
+      ratingRangeActive &&
+      (movie.rating === null || movie.rating < minRating || movie.rating > maxRating)
+    ) {
       return false;
     }
     return true;
   });
   const visibleMovies = sortMovies(filteredMovies, sortBy);
 
-  // The year list combines catalog years with the current page so it stays wide
-  // even when the release-years request fails.
-  const yearOptions = mergeSortedValues(catalogYears, availableReleaseYears(pageMovies));
   const genreOptions = availableGenres(pageMovies);
-  const countryOptions = availableCountries(pageMovies);
+  const countryOptions = mergeStringValues(catalogCountries, availableCountries(pageMovies));
   // Keep a selected value in the list even when the current page has no such
   // movie, so pagination or a new search cannot silently change the filter.
-  const yearFilterOptions =
-    selectedYear === null || yearOptions.includes(selectedYear)
-      ? yearOptions
-      : mergeSortedValues(yearOptions, [selectedYear]);
   const genreFilterOptions =
     selectedGenre === null || genreOptions.includes(selectedGenre)
       ? genreOptions
@@ -1059,6 +1308,14 @@ export default function App() {
     selectedCountry === null || countryOptions.includes(selectedCountry)
       ? countryOptions
       : [...countryOptions, selectedCountry].sort((left, right) => left.localeCompare(right));
+  const countrySearchTerm = countrySearch.trim().toLowerCase();
+  const visibleCountryOptions =
+    countrySearchTerm === ''
+      ? countryFilterOptions
+      : countryFilterOptions.filter(
+          (country) =>
+            country.toLowerCase().includes(countrySearchTerm) || country === selectedCountry,
+        );
 
   const featuredMovie =
     moviesStatus.state === 'ready'
@@ -1194,22 +1451,12 @@ export default function App() {
       {showSearch && (
         <div className="border-b border-line/70 bg-graphite-deep/60">
           <div className="mx-auto flex max-w-7xl flex-wrap items-end gap-3 px-4 py-3 sm:px-6">
-            <div className={FILTER_LABEL}>
-              <label htmlFor="filter-year">Year</label>
-              <select
-                id="filter-year"
-                value={yearFilter}
-                onChange={(event) => setYearFilter(event.target.value)}
-                className={FILTER_SELECT}
-              >
-                <option value={ALL_FILTER}>All years</option>
-                {yearFilterOptions.map((year) => (
-                  <option key={year} value={year}>
-                    {year}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <YearRangeFilter
+              from={yearFrom}
+              to={yearTo}
+              onFromChange={handleYearFromChange}
+              onToChange={handleYearToChange}
+            />
 
             <div className={FILTER_LABEL}>
               <label htmlFor="filter-genre">Genre</label>
@@ -1228,38 +1475,48 @@ export default function App() {
               </select>
             </div>
 
-            <div className={FILTER_LABEL}>
-              <label htmlFor="filter-country">Country</label>
+            <div className="flex w-full min-w-0 flex-col gap-1 sm:w-auto">
+              <label htmlFor="filter-country" className={FILTER_GROUP_LABEL}>
+                Country
+              </label>
+              <input
+                type="search"
+                aria-label="Search countries"
+                placeholder="Find a country"
+                value={countrySearch}
+                onChange={(event) => setCountrySearch(event.target.value)}
+                className={`${FILTER_INPUT} w-full min-w-0 placeholder:text-muted/70 sm:w-44`}
+              />
               <select
                 id="filter-country"
                 value={countryFilter}
                 onChange={(event) => setCountryFilter(event.target.value)}
-                className={FILTER_SELECT}
+                className={`${FILTER_SELECT} w-full min-w-0 sm:w-56`}
               >
                 <option value={ALL_FILTER}>All countries</option>
-                {countryFilterOptions.map((country) => (
+                {visibleCountryOptions.map((country) => (
                   <option key={country} value={country}>
                     {country}
                   </option>
                 ))}
+                {visibleCountryOptions.length === 0 && countrySearchTerm !== '' && (
+                  <option value="" disabled>
+                    No matching countries
+                  </option>
+                )}
               </select>
             </div>
 
-            <div className={FILTER_LABEL}>
-              <label htmlFor="filter-rating">Rating</label>
-              <select
-                id="filter-rating"
-                value={ratingFilter}
-                onChange={(event) => setRatingFilter(event.target.value)}
-                className={FILTER_SELECT}
-              >
-                {RATING_FILTERS.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <RatingRangeFilter
+              minInput={minRatingInput}
+              maxInput={maxRatingInput}
+              min={minRating}
+              max={maxRating}
+              onMinInputChange={handleMinRatingChange}
+              onMaxInputChange={handleMaxRatingChange}
+              onMinBlur={normalizeMinRating}
+              onMaxBlur={normalizeMaxRating}
+            />
 
             <div className={FILTER_LABEL}>
               <label htmlFor="sort-by">Sort by</label>
@@ -1613,11 +1870,11 @@ export default function App() {
                   )}
                   <div
                     aria-hidden="true"
-                    className="absolute inset-0 bg-gradient-to-t from-card via-card/70 to-card/10"
+                    className="absolute inset-0 bg-gradient-to-t from-card via-card/20 to-transparent"
                   />
                   <div
                     aria-hidden="true"
-                    className="absolute inset-0 bg-gradient-to-r from-card/80 via-transparent to-transparent"
+                    className="absolute inset-0 bg-gradient-to-r from-card/55 via-transparent to-transparent"
                   />
                 </div>
 

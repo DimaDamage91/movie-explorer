@@ -29,6 +29,10 @@ export class MovieService {
   async listReleaseYears(): Promise<number[]> {
     return this.movieRepository.listReleaseYears();
   }
+
+  async listProductionCountries(): Promise<string[]> {
+    return this.movieRepository.listProductionCountries();
+  }
 }
 
 export const movieService = new MovieService(
