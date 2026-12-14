@@ -1,4 +1,4 @@
-import type { Movie } from './api.ts';
+import type { MediaType, Movie } from './api.ts';
 
 export const WATCHED_STORAGE_KEY = 'movie-explorer.watched';
 
@@ -11,6 +11,7 @@ export interface WatchedEntry {
 function isMovie(value: unknown): value is Movie {
   if (typeof value !== 'object' || value === null) return false;
   const record = value as Record<string, unknown>;
+  const mediaType = record.mediaType;
   const backdropUrl = record.backdropUrl;
   const genres = record.genres;
   const runtime = record.runtime;
@@ -19,6 +20,7 @@ function isMovie(value: unknown): value is Movie {
 
   return (
     typeof record.id === 'number' &&
+    (mediaType === undefined || mediaType === 'movie' || mediaType === 'tv') &&
     typeof record.title === 'string' &&
     (typeof record.releaseYear === 'number' || record.releaseYear === null) &&
     (typeof record.posterUrl === 'string' || record.posterUrl === null) &&

@@ -1,4 +1,4 @@
-import type { Movie, MoviePage, MovieVideo } from './types.ts';
+import type { CatalogCategory, MediaType, Movie, MoviePage, MovieVideo } from './types.ts';
 import type { MovieRepository } from './movieRepository.ts';
 
 const DEFAULT_BASE_URL = 'https://api.themoviedb.org/3';
@@ -20,6 +20,9 @@ const RELEASE_YEAR_PAGES = 5;
 const RELEASE_YEARS_TTL_MS = 24 * 60 * 60 * 1000;
 // TMDB's configuration endpoint lists every country its data can reference.
 const COUNTRY_LIST_TTL_MS = 24 * 60 * 60 * 1000;
+// TMDB's Animation genre id, used with /discover so the Animation section is
+// not limited to animated movies that happen to appear in /movie/popular.
+const ANIMATION_GENRE_ID = 16;
 
 export type TmdbFetch = (
   input: string | URL | Request,
@@ -218,6 +221,15 @@ function mapCredits(value: unknown): MovieCredits | undefined {
   if (!isRecord(value)) return undefined;
 
   const directorNames: string[] = [];
+  // TV details use created_by for the people who created the series; keep it
+  // as a director fallback so the details view is useful for both media types.
+  if (Array.isArray(value.created_by)) {
+    for (const entry of value.created_by) {
+      if (!isRecord(entry)) continue;
+      const name = asNonEmptyString(entry.name);
+      if (name !== null && !directorNames.includes(name)) directorNames.push(name);
+    }
+  }
   if (Array.isArray(value.crew)) {
     for (const entry of value.crew) {
       if (!isRecord(entry) || asNonEmptyString(entry.job) !== 'Director') continue;
@@ -252,27 +264,43 @@ function mapCredits(value: unknown): MovieCredits | undefined {
 function mapMovie(
   item: unknown,
   imageBaseUrl: string,
+  mediaType: MediaType = 'movie',
   fallbackId?: number,
   genreNames?: Map<number, string>,
 ): Movie | null {
   if (!isRecord(item)) return null;
 
   const id = asPositiveInteger(item.id) ?? fallbackId ?? null;
-  const title = asNonEmptyString(item.title) ?? asNonEmptyString(item.original_title);
+  const title =
+    asNonEmptyString(item.title) ??
+    asNonEmptyString(item.name) ??
+    asNonEmptyString(item.original_title) ??
+    asNonEmptyString(item.original_name);
 
   if (id === null || title === null) return null;
+
+  // TV shows use first_air_date and episode_run_time instead of release_date
+  // and runtime. Mapping both into the existing Movie shape keeps one UI.
+  const releaseDateValue = [item.release_date, item.first_air_date].find(
+    (value) => asNonEmptyString(value) !== null,
+  );
+  const runtimeValue =
+    parseRuntime(item.runtime) ??
+    (Array.isArray(item.episode_run_time) ? parseRuntime(item.episode_run_time[0]) : null);
 
   const movie: Movie = {
     id,
     title,
-    releaseYear: parseReleaseYear(item.release_date),
+    releaseYear: parseReleaseYear(releaseDateValue),
     posterUrl: imageUrl(imageBaseUrl, POSTER_SIZE, item.poster_path),
     backdropUrl: imageUrl(imageBaseUrl, BACKDROP_SIZE, item.backdrop_path),
     overview: asNonEmptyString(item.overview) ?? '',
     rating: parseRating(item.vote_average),
   };
 
-  const releaseDate = parseReleaseDate(item.release_date);
+  if (mediaType === 'tv') movie.mediaType = 'tv';
+
+  const releaseDate = parseReleaseDate(releaseDateValue);
   if (releaseDate !== null) movie.releaseDate = releaseDate;
 
   const popularity = parsePopularity(item.popularity);
@@ -285,8 +313,7 @@ function mapMovie(
   const genres = mapGenres(item.genres) ?? mapGenreIds(item.genre_ids, genreNames ?? new Map());
   if (genres !== undefined) movie.genres = genres;
 
-  const runtime = parseRuntime(item.runtime);
-  if (runtime !== null) movie.runtime = runtime;
+  if (runtimeValue !== null) movie.runtime = runtimeValue;
 
   return movie;
 }
@@ -294,6 +321,7 @@ function mapMovie(
 function mapMoviePage(
   payload: unknown,
   imageBaseUrl: string,
+  mediaType: MediaType = 'movie',
   genreNames?: Map<number, string>,
 ): MoviePage {
   if (!isRecord(payload) || !Array.isArray(payload.results)) {
@@ -301,7 +329,7 @@ function mapMoviePage(
   }
 
   const movies = payload.results
-    .map((entry) => mapMovie(entry, imageBaseUrl, undefined, genreNames))
+    .map((entry) => mapMovie(entry, imageBaseUrl, mediaType, undefined, genreNames))
     .filter((movie): movie is Movie => movie !== null);
 
   const page = asPositiveInteger(payload.page) ?? 1;
@@ -310,8 +338,13 @@ function mapMoviePage(
   return { movies, page, totalPages };
 }
 
-function mapMovieDetails(item: unknown, imageBaseUrl: string, fallbackId: number): Movie {
-  const movie = mapMovie(item, imageBaseUrl, fallbackId);
+function mapMovieDetails(
+  item: unknown,
+  imageBaseUrl: string,
+  fallbackId: number,
+  mediaType: MediaType = 'movie',
+): Movie {
+  const movie = mapMovie(item, imageBaseUrl, mediaType, fallbackId);
   if (movie === null) {
     throw new TmdbApiError('TMDB returned an unexpected response.');
   }
@@ -364,17 +397,19 @@ export class TmdbMovieRepository implements MovieRepository {
 
   // Genre names and movie details are cached so that pagination, repeated
   // searches and the details page reuse data instead of calling TMDB again.
-  private genreNames: Map<number, string> | null = null;
-  private genreNamesExpiresAt = 0;
-  private pendingGenreNames: Promise<Map<number, string>> | null = null;
-  private readonly movieCache = new Map<number, { movie: Movie | null; expiresAt: number }>();
-  private readonly pendingMovies = new Map<number, Promise<Movie | null>>();
+  // Genre lists and cached details are keyed by media type: movie and TV IDs
+  // overlap, and TMDB has a separate genre list for each catalog.
+  private readonly genreNames = new Map<MediaType, Map<number, string>>();
+  private readonly genreNamesExpiresAt = new Map<MediaType, number>();
+  private readonly pendingGenreNames = new Map<MediaType, Promise<Map<number, string>>>();
+  private readonly movieCache = new Map<string, { movie: Movie | null; expiresAt: number }>();
+  private readonly pendingMovies = new Map<string, Promise<Movie | null>>();
   // Videos are only loaded for the details view, never for every list card.
   private readonly videoCache = new Map<
-    number,
+    string,
     { videos: MovieVideo[] | undefined; expiresAt: number }
   >();
-  private readonly pendingVideos = new Map<number, Promise<MovieVideo[] | undefined>>();
+  private readonly pendingVideos = new Map<string, Promise<MovieVideo[] | undefined>>();
   private releaseYears: number[] | null = null;
   private releaseYearsExpiresAt = 0;
   private pendingReleaseYears: Promise<number[]> | null = null;
@@ -392,38 +427,58 @@ export class TmdbMovieRepository implements MovieRepository {
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
-  async listMovies(page = 1): Promise<MoviePage> {
-    const payload = await this.request('movie/popular', {
-      page: String(normalizePage(page)),
-    });
+  async listMovies(page = 1, category: CatalogCategory = 'movies'): Promise<MoviePage> {
+    const mediaType: MediaType = category === 'series' ? 'tv' : 'movie';
+    const params: Record<string, string> = { page: String(normalizePage(page)) };
 
-    const genreNames = await this.loadGenreNames();
-    return this.enrichPage(mapMoviePage(payload, this.imageBaseUrl, genreNames));
+    if (category === 'animation') {
+      params.with_genres = String(ANIMATION_GENRE_ID);
+      params.sort_by = 'popularity.desc';
+    }
+
+    const path =
+      category === 'animation'
+        ? 'discover/movie'
+        : mediaType === 'tv'
+          ? 'tv/popular'
+          : 'movie/popular';
+    const payload = await this.request(path, params);
+
+    const genreNames = await this.loadGenreNames(mediaType);
+    return this.enrichPage(mapMoviePage(payload, this.imageBaseUrl, mediaType, genreNames), mediaType);
   }
 
-  async searchMovies(query: string, page = 1): Promise<MoviePage> {
+  async searchMovies(query: string, page = 1, category: CatalogCategory = 'movies'): Promise<MoviePage> {
     const trimmedQuery = query.trim();
     if (trimmedQuery === '') return { movies: [], page: 1, totalPages: 0 };
 
-    const payload = await this.request('search/movie', {
+    const mediaType: MediaType = category === 'series' ? 'tv' : 'movie';
+    const payload = await this.request(`search/${mediaType}`, {
       query: trimmedQuery,
       page: String(normalizePage(page)),
       include_adult: 'false',
     });
 
-    const genreNames = await this.loadGenreNames();
-    return this.enrichPage(mapMoviePage(payload, this.imageBaseUrl, genreNames));
+    const genreNames = await this.loadGenreNames(mediaType);
+    const result = mapMoviePage(payload, this.imageBaseUrl, mediaType, genreNames);
+
+    // TMDB search has no genre filter, so an Animation search is narrowed to
+    // results TMDB itself tagged as Animation.
+    if (category !== 'animation') return this.enrichPage(result, mediaType);
+
+    const animated = result.movies.filter((movie) => movie.genres?.includes('Animation'));
+    return this.enrichPage({ ...result, movies: animated }, mediaType);
   }
 
-  async getMovieById(id: number): Promise<Movie | null> {
+  async getMovieById(id: number, mediaType: MediaType = 'movie'): Promise<Movie | null> {
     if (!Number.isInteger(id) || id < 1) return null;
 
-    const movie = await this.loadMovieDetails(id);
+    const movie = await this.loadMovieDetails(id, mediaType);
     if (movie === null) return null;
 
     // Trailer information is only needed when one movie is opened, so it is
     // requested separately and never for every card in the catalog.
-    const videos = await this.loadMovieVideos(id);
+    const videos = await this.loadMovieVideos(id, mediaType);
     return videos === undefined ? movie : { ...movie, videos };
   }
 
@@ -491,7 +546,7 @@ export class TmdbMovieRepository implements MovieRepository {
 
   // TMDB list responses have genre ids and no runtime. Each movie's runtime is
   // looked up once (cached) so every card can show genres and runtime.
-  private async enrichPage(page: MoviePage): Promise<MoviePage> {
+  private async enrichPage(page: MoviePage, mediaType: MediaType = 'movie'): Promise<MoviePage> {
     if (page.movies.length === 0) return page;
 
     const movies = await mapWithConcurrency(
@@ -501,7 +556,7 @@ export class TmdbMovieRepository implements MovieRepository {
         if (movie.runtime !== undefined) return movie;
 
         try {
-          const details = await this.loadMovieDetails(movie.id);
+          const details = await this.loadMovieDetails(movie.id, mediaType);
           if (details === null) return movie;
 
           return {
@@ -521,82 +576,90 @@ export class TmdbMovieRepository implements MovieRepository {
     return { ...page, movies };
   }
 
-  private async loadGenreNames(): Promise<Map<number, string>> {
+  private async loadGenreNames(mediaType: MediaType = 'movie'): Promise<Map<number, string>> {
     const now = Date.now();
-    if (this.genreNames !== null && now < this.genreNamesExpiresAt) return this.genreNames;
-    if (this.pendingGenreNames !== null) return this.pendingGenreNames;
+    const cached = this.genreNames.get(mediaType);
+    if (cached !== undefined && now < (this.genreNamesExpiresAt.get(mediaType) ?? 0)) return cached;
 
-    const pending = this.request('genre/movie/list', {})
+    const pending = this.pendingGenreNames.get(mediaType);
+    if (pending !== undefined) return pending;
+
+    const request = this.request(`genre/${mediaType}/list`, {})
       .then((payload) => {
         const genres = mapGenreList(payload);
-        this.genreNames = genres;
-        this.genreNamesExpiresAt = Date.now() + GENRE_LIST_TTL_MS;
+        this.genreNames.set(mediaType, genres);
+        this.genreNamesExpiresAt.set(mediaType, Date.now() + GENRE_LIST_TTL_MS);
         return genres;
       })
-      // Genre names are a nice-to-have; a failure must not break movie lists.
+      // Genre names are a nice-to-have; a failure must not break lists.
       .catch(() => new Map<number, string>())
       .finally(() => {
-        this.pendingGenreNames = null;
+        this.pendingGenreNames.delete(mediaType);
       });
 
-    this.pendingGenreNames = pending;
-    return pending;
+    this.pendingGenreNames.set(mediaType, request);
+    return request;
   }
 
-  private loadMovieDetails(id: number): Promise<Movie | null> {
-    const cached = this.movieCache.get(id);
+  private loadMovieDetails(id: number, mediaType: MediaType = 'movie'): Promise<Movie | null> {
+    const key = `${mediaType}:${id}`;
+    const cached = this.movieCache.get(key);
     if (cached !== undefined && Date.now() < cached.expiresAt) {
       return Promise.resolve(cached.movie);
     }
 
-    const pending = this.pendingMovies.get(id);
+    const pending = this.pendingMovies.get(key);
     if (pending !== undefined) return pending;
 
-    const request = this.request(`movie/${id}`, { append_to_response: 'credits' }, true)
+    const request = this.request(`${mediaType}/${id}`, { append_to_response: 'credits' }, true)
       .then((payload) => {
         if (payload === null) {
-          // Remember missing movies so a page with unknown ids does not keep asking.
-          this.movieCache.set(id, { movie: null, expiresAt: Date.now() + MOVIE_DETAILS_TTL_MS });
+          // Remember missing entries so unknown ids do not keep being requested.
+          this.movieCache.set(key, { movie: null, expiresAt: Date.now() + MOVIE_DETAILS_TTL_MS });
           return null;
         }
 
-        const movie = mapMovieDetails(payload, this.imageBaseUrl, id);
-        this.movieCache.set(id, { movie, expiresAt: Date.now() + MOVIE_DETAILS_TTL_MS });
+        const movie = mapMovieDetails(payload, this.imageBaseUrl, id, mediaType);
+        this.movieCache.set(key, { movie, expiresAt: Date.now() + MOVIE_DETAILS_TTL_MS });
         return movie;
       })
       .finally(() => {
-        this.pendingMovies.delete(id);
+        this.pendingMovies.delete(key);
       });
 
-    this.pendingMovies.set(id, request);
+    this.pendingMovies.set(key, request);
     return request;
   }
 
-  private loadMovieVideos(id: number): Promise<MovieVideo[] | undefined> {
-    const cached = this.videoCache.get(id);
+  private loadMovieVideos(
+    id: number,
+    mediaType: MediaType = 'movie',
+  ): Promise<MovieVideo[] | undefined> {
+    const key = `${mediaType}:${id}`;
+    const cached = this.videoCache.get(key);
     if (cached !== undefined && Date.now() < cached.expiresAt) {
       return Promise.resolve(cached.videos);
     }
 
-    const pending = this.pendingVideos.get(id);
+    const pending = this.pendingVideos.get(key);
     if (pending !== undefined) return pending;
 
-    const request = this.request(`movie/${id}/videos`, {})
+    const request = this.request(`${mediaType}/${id}/videos`, {})
       .then((payload) => mapVideos(payload))
       // Trailers are optional; a failure must not break the details page.
       .catch(() => undefined)
       .then((videos) => {
-        this.videoCache.set(id, {
+        this.videoCache.set(key, {
           videos,
           expiresAt: Date.now() + MOVIE_DETAILS_TTL_MS,
         });
         return videos;
       })
       .finally(() => {
-        this.pendingVideos.delete(id);
+        this.pendingVideos.delete(key);
       });
 
-    this.pendingVideos.set(id, request);
+    this.pendingVideos.set(key, request);
     return request;
   }
 

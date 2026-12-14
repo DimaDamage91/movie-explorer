@@ -4,9 +4,10 @@ import { fileURLToPath } from 'node:url';
 import express, { type Express, type Response } from 'express';
 import { movieService } from './movies/movieService.ts';
 import { TmdbApiError, TmdbConfigurationError } from './movies/tmdbMovieRepository.ts';
-import type { MovieListResponse } from './movies/types.ts';
+import type { CatalogCategory, MediaType, MovieListResponse } from './movies/types.ts';
 
 const MAX_MOVIE_PAGE = 500;
+const CATALOG_CATEGORIES: CatalogCategory[] = ['movies', 'animation', 'series'];
 
 function parseMoviePage(value: unknown): number | null {
   if (value === undefined) return 1;
@@ -15,6 +16,14 @@ function parseMoviePage(value: unknown): number | null {
   const page = Number(value);
   if (!Number.isSafeInteger(page) || page < 1 || page > MAX_MOVIE_PAGE) return null;
   return page;
+}
+
+function parseCatalogCategory(value: unknown): CatalogCategory | null {
+  if (value === undefined) return 'movies';
+  if (typeof value !== 'string' || !CATALOG_CATEGORIES.includes(value as CatalogCategory)) {
+    return null;
+  }
+  return value as CatalogCategory;
 }
 
 function sendMovieError(response: Response, error: unknown, fallbackMessage: string) {
@@ -69,8 +78,20 @@ app.get('/api/movies', async (request, response) => {
     return;
   }
 
+  const category = parseCatalogCategory(request.query.category);
+  if (category === null) {
+    response.status(400).json({
+      error: `Category must be one of: ${CATALOG_CATEGORIES.join(', ')}`,
+    });
+    return;
+  }
+
   try {
-    const moviePage = await movieService.listMovies(search, page);
+    // Keep the default call signature stable for existing consumers and tests.
+    const moviePage =
+      category === 'movies'
+        ? await movieService.listMovies(search, page)
+        : await movieService.listMovies(search, page, category);
     const body: MovieListResponse = {
       movies: moviePage.movies,
       page: moviePage.page,
@@ -100,17 +121,25 @@ app.get('/api/movies/countries', async (_request, response) => {
   }
 });
 
-app.get('/api/movies/:id', async (request, response) => {
-  const rawId = request.params.id;
-  const id = Number(rawId);
+function isValidMediaId(rawId: string | undefined): rawId is string {
+  return rawId !== undefined && /^[0-9]+$/.test(rawId) && Number.isSafeInteger(Number(rawId)) && Number(rawId) > 0;
+}
 
-  if (!/^[0-9]+$/.test(rawId) || !Number.isInteger(id) || id < 1) {
+async function sendMediaDetails(
+  response: Response,
+  rawId: string | undefined,
+  mediaType: MediaType,
+) {
+  if (!isValidMediaId(rawId)) {
     response.status(400).json({ error: 'Movie id must be a positive integer' });
     return;
   }
 
+  const id = Number(rawId);
+
   try {
-    const movie = await movieService.getMovieById(id);
+    // Keep the default movie call signature stable for existing consumers.
+    const movie = mediaType === 'movie' ? await movieService.getMovieById(id) : await movieService.getMovieById(id, mediaType);
 
     if (!movie) {
       response.status(404).json({ error: 'Movie not found' });
@@ -121,6 +150,22 @@ app.get('/api/movies/:id', async (request, response) => {
   } catch (error) {
     sendMovieError(response, error, 'Failed to load movie details');
   }
+}
+
+app.get('/api/movies/:id', async (request, response) => {
+  const requestedType = request.query.type;
+  if (requestedType !== undefined && requestedType !== 'movie') {
+    response.status(400).json({ error: 'Type must be movie or tv' });
+    return;
+  }
+
+  await sendMediaDetails(response, request.params.id, 'movie');
+});
+
+// TV entries use the same Movie response shape, but their ids can overlap with
+// movie ids, so they live under their own resource path.
+app.get('/api/tv/:id', async (request, response) => {
+  await sendMediaDetails(response, request.params.id, 'tv');
 });
 
 // Production: serve the built frontend (apps/web/dist) from Express, so the whole

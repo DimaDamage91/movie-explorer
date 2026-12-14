@@ -1,4 +1,4 @@
-import type { Movie } from './api.ts';
+import type { MediaType, Movie } from './api.ts';
 
 export const WATCHLIST_STORAGE_KEY = 'movie-explorer.watchlist';
 
@@ -11,6 +11,7 @@ export interface WatchlistEntry {
 function isMovie(value: unknown): value is Movie {
   if (typeof value !== 'object' || value === null) return false;
   const record = value as Record<string, unknown>;
+  const mediaType = record.mediaType;
   const backdropUrl = record.backdropUrl;
   const genres = record.genres;
   const runtime = record.runtime;
@@ -19,6 +20,7 @@ function isMovie(value: unknown): value is Movie {
 
   return (
     typeof record.id === 'number' &&
+    (mediaType === undefined || mediaType === 'movie' || mediaType === 'tv') &&
     typeof record.title === 'string' &&
     (typeof record.releaseYear === 'number' || record.releaseYear === null) &&
     (typeof record.posterUrl === 'string' || record.posterUrl === null) &&
@@ -60,15 +62,29 @@ export function saveWatchlist(entries: WatchlistEntry[]): void {
   window.localStorage.setItem(WATCHLIST_STORAGE_KEY, JSON.stringify(entries));
 }
 
-export function isInWatchlist(entries: WatchlistEntry[], movieId: number): boolean {
-  return entries.some((entry) => entry.movieId === movieId);
+export function isInWatchlist(
+  entries: WatchlistEntry[],
+  movieId: number,
+  mediaType?: MediaType,
+): boolean {
+  return entries.some(
+    (entry) =>
+      entry.movieId === movieId && (entry.movie.mediaType ?? 'movie') === (mediaType ?? 'movie'),
+  );
 }
 
 export function addToWatchlist(entries: WatchlistEntry[], movie: Movie): WatchlistEntry[] {
-  if (isInWatchlist(entries, movie.id)) return entries;
+  if (isInWatchlist(entries, movie.id, movie.mediaType)) return entries;
   return [...entries, { movieId: movie.id, addedAt: new Date().toISOString(), movie }];
 }
 
-export function removeFromWatchlist(entries: WatchlistEntry[], movieId: number): WatchlistEntry[] {
-  return entries.filter((entry) => entry.movieId !== movieId);
+export function removeFromWatchlist(
+  entries: WatchlistEntry[],
+  movieId: number,
+  mediaType?: MediaType,
+): WatchlistEntry[] {
+  return entries.filter(
+    (entry) =>
+      entry.movieId !== movieId || (entry.movie.mediaType ?? 'movie') !== (mediaType ?? 'movie'),
+  );
 }

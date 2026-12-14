@@ -1,5 +1,8 @@
 // Functions that call the backend live here. Add new API calls next to this one.
 
+export type MediaType = 'movie' | 'tv';
+export type CatalogCategory = 'movies' | 'animation' | 'series';
+
 export interface VersionInfo {
   name: string;
   version: string;
@@ -17,6 +20,9 @@ export interface MovieVideo {
 
 export interface Movie {
   id: number;
+  // TV entries carry this so details and local lists do not collide with a
+  // movie that has the same numeric ID. Movies omit it for compatibility.
+  mediaType?: MediaType;
   title: string;
   releaseYear: number | null;
   posterUrl: string | null;
@@ -71,10 +77,12 @@ export async function fetchMovies(
   search?: string,
   page = 1,
   signal?: AbortSignal,
+  category: CatalogCategory = 'movies',
 ): Promise<MoviePage> {
   const params: string[] = [];
   if (search) params.push(`search=${encodeURIComponent(search)}`);
   if (page > 1) params.push(`page=${page}`);
+  if (category !== 'movies') params.push(`category=${category}`);
 
   const url = params.length > 0 ? `/api/movies?${params.join('&')}` : '/api/movies';
   const response = await fetch(url, { signal });
@@ -91,8 +99,13 @@ export async function fetchMovies(
   };
 }
 
-export async function fetchMovieDetails(id: number, signal?: AbortSignal): Promise<Movie> {
-  const response = await fetch(`/api/movies/${id}`, { signal });
+export async function fetchMovieDetails(
+  id: number,
+  signal?: AbortSignal,
+  mediaType: MediaType = 'movie',
+): Promise<Movie> {
+  const path = mediaType === 'tv' ? `/api/tv/${id}` : `/api/movies/${id}`;
+  const response = await fetch(path, { signal });
 
   if (!response.ok) {
     throw new Error(`Request failed with status ${response.status}`);

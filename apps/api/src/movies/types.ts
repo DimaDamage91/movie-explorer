@@ -1,3 +1,7 @@
+export type MediaType = 'movie' | 'tv';
+
+export type CatalogCategory = 'movies' | 'animation' | 'series';
+
 export interface MovieVideo {
   id: string;
   key: string;
@@ -10,6 +14,9 @@ export interface MovieVideo {
 
 export interface Movie {
   id: number;
+  // Present for TV entries so details, trailers and local lists can tell an
+  // ID from a movie with the same numeric ID apart. Movies omit the field.
+  mediaType?: MediaType;
   title: string;
   releaseYear: number | null;
   posterUrl: string | null;
