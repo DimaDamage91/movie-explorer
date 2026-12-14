@@ -738,17 +738,12 @@ function HeroBanner({
   trailer: MovieVideo | null;
   onOpen: (movieId: number) => void;
 }) {
-  // Like the details backdrop, the banner trailer only runs while the banner is
-  // on screen; scrolling down to the movie grid unmounts the embed.
-  const { containerRef, inView } = useInView<HTMLElement>();
-
   return (
     <section
-      ref={containerRef}
       aria-label="Featured movie"
       className="relative mt-6 flex min-h-[560px] flex-col overflow-hidden rounded-2xl border border-line/70 bg-graphite-deep shadow-card sm:min-h-[700px] lg:min-h-[760px]"
     >
-      {trailer && inView ? (
+      {trailer ? (
         <TrailerBackdrop title={movie.title} trailer={trailer} />
       ) : movie.backdropUrl ? (
         <img
@@ -1253,6 +1248,16 @@ export default function App() {
     setView(nextView);
   }
 
+  // The logo returns to the main Movies view from details, other tabs, search
+  // results or a later page of the catalog.
+  function handleGoHome() {
+    if (selectedMovieId !== null) handleCloseMovie();
+    setSearchInput('');
+    setActiveSearch('');
+    setMoviePage(1);
+    setView('movies');
+  }
+
   function handleRetryDetails() {
     if (selectedMovieId === null) return;
     setDetailsReloadToken((value) => value + 1);
@@ -1376,7 +1381,11 @@ export default function App() {
     <div className="min-h-screen bg-graphite text-ink">
       <header className="sticky top-0 z-40 border-b border-line/70 bg-graphite-deep/85 backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-4 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={handleGoHome}
+            className={`flex items-center gap-3 rounded-lg ${FOCUS_RING}`}
+          >
             <span
               aria-hidden="true"
               className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent text-graphite-deep shadow-glow"
@@ -1384,7 +1393,7 @@ export default function App() {
               <FilmIcon className="h-5 w-5" />
             </span>
             <span className="text-lg font-bold tracking-tight text-ink">Movie Explorer</span>
-          </div>
+          </button>
 
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center lg:justify-end">
             <nav
