@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App.tsx';
 
@@ -1327,6 +1327,48 @@ describe('App sections and mobile layout', () => {
     expect(screen.getByText('TV details')).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith('/api/tv/1396', expect.anything());
     expect(fetchMock).not.toHaveBeenCalledWith('/api/movies/1396', expect.anything());
+  });
+
+  it('switches content type from the desktop filters without losing search or filters', async () => {
+    const fetchMock = catalogFetch();
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<App />);
+    await screen.findByRole('heading', { name: 'First Feature' });
+
+    fireEvent.change(screen.getByLabelText('From year'), { target: { value: '2000' } });
+    fireEvent.change(screen.getByLabelText('Sort by'), { target: { value: 'title' } });
+    fireEvent.change(screen.getByLabelText('Search by title'), { target: { value: 'feature' } });
+
+    expect(await screen.findAllByRole('heading', { level: 3 })).toHaveLength(3);
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith('/api/movies?search=feature', expect.anything()),
+    );
+
+    const contentType = screen.getByLabelText('Content type');
+    fireEvent.change(contentType, { target: { value: 'animation' } });
+
+    expect(await screen.findByRole('heading', { name: 'Animation', level: 1 })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/movies?search=feature&category=animation',
+        expect.anything(),
+      ),
+    );
+
+    fireEvent.change(contentType, { target: { value: 'series' } });
+
+    expect(await screen.findByRole('heading', { name: 'Series', level: 1 })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(fetchMock).toHaveBeenCalledWith(
+        '/api/movies?search=feature&category=series',
+        expect.anything(),
+      ),
+    );
+    expect(contentType).toHaveValue('series');
+    expect(screen.getByLabelText('Search by title')).toHaveValue('feature');
+    expect(screen.getByLabelText('From year')).toHaveValue(2000);
+    expect(screen.getByLabelText('Sort by')).toHaveValue('title');
   });
 
   it('opens the Library section and switches between its tabs', async () => {

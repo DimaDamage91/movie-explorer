@@ -42,9 +42,10 @@ const FILTER_LABEL =
 const FILTER_GROUP_LABEL = 'text-[0.7rem] font-semibold tracking-[0.15em] text-muted uppercase';
 const FILTER_INPUT = `rounded-lg border border-line bg-card px-2 py-1.5 text-sm font-medium text-ink transition duration-200 hover:border-accent/50 focus:border-accent focus:outline-none ${FOCUS_RING}`;
 const FILTER_SELECT = `rounded-lg border border-line bg-card px-3 py-1.5 text-sm font-medium text-ink transition duration-200 hover:border-accent/50 focus:border-accent focus:outline-none ${FOCUS_RING}`;
-// Two poster cards per row on phones keeps titles readable without a wide
-// horizontal scroll; larger breakpoints keep the existing desktop grid.
-const MOVIE_GRID = 'mt-6 grid grid-cols-2 gap-3 sm:grid-cols-2 sm:gap-5 md:grid-cols-3 xl:grid-cols-4';
+// Phones use two readable cards per row; tablets get three roomier cards, while
+// the desktop grid and its gaps stay unchanged from 1024px upwards.
+const MOVIE_GRID =
+  'mt-6 grid grid-cols-2 gap-3 sm:grid-cols-2 sm:gap-5 md:grid-cols-3 md:gap-6 lg:gap-5 xl:grid-cols-4';
 
 // The genre and country filters use "all" to mean "no restriction".
 const ALL_FILTER = 'all';
@@ -674,7 +675,7 @@ function RatingRangeFilter({
   const fillRight = 100 - (clampRating(max) / MAX_RATING) * 100;
 
   return (
-    <fieldset className="flex min-w-0 flex-col gap-1 lg:flex-1">
+    <fieldset className="flex min-w-0 flex-col gap-1 md:flex-1">
       <legend className={FILTER_GROUP_LABEL}>
         Rating <span className="tracking-normal normal-case">(0–10)</span>
       </legend>
@@ -711,7 +712,7 @@ function RatingRangeFilter({
             {formatRatingBound(min)}–{formatRatingBound(max)}
           </span>
         </div>
-        <div className="relative h-10 w-full min-w-0 sm:max-w-sm lg:max-w-md">
+        <div className="relative h-10 w-full min-w-0 sm:max-w-sm md:max-w-md">
           <div
             aria-hidden="true"
             className="absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 rounded-full bg-line"
@@ -850,8 +851,8 @@ function MovieGridCard({
             </div>
           </div>
         </div>
-        <div className="flex min-w-0 flex-1 flex-col p-3 sm:p-4">
-          <h3 className="text-sm leading-snug font-semibold break-words text-ink transition duration-200 group-hover:text-accent-hover sm:text-base">
+        <div className="flex min-w-0 flex-1 flex-col p-3 sm:p-4 md:p-5 lg:p-4">
+          <h3 className="text-sm leading-snug font-semibold break-words text-ink transition duration-200 group-hover:text-accent-hover sm:text-base md:text-lg lg:text-base">
             {movie.title}
           </h3>
           <p className="mt-1 text-sm text-muted">{formatReleaseYear(movie.releaseYear)}</p>
@@ -861,7 +862,7 @@ function MovieGridCard({
       {/* A watched movie is indicated only by the badge on the poster; the
           footer is left out so it cannot show a second "Watched" label. */}
       {!watched && (
-        <div className="border-t border-line/70 px-3 py-2.5 sm:px-4 sm:py-3">
+        <div className="border-t border-line/70 px-3 py-2.5 sm:px-4 sm:py-3 md:px-5 md:py-4 lg:px-4 lg:py-3">
           {inWatchlist ? (
             <button
               type="button"
@@ -929,8 +930,8 @@ function SavedMovieCard({
             </span>
           </div>
         </div>
-        <div className="flex min-w-0 flex-1 flex-col p-3 sm:p-4">
-          <h3 className="text-sm leading-snug font-semibold break-words text-ink transition duration-200 group-hover:text-accent-hover sm:text-base">
+        <div className="flex min-w-0 flex-1 flex-col p-3 sm:p-4 md:p-5 lg:p-4">
+          <h3 className="text-sm leading-snug font-semibold break-words text-ink transition duration-200 group-hover:text-accent-hover sm:text-base md:text-lg lg:text-base">
             {movie.title}
           </h3>
           <p className="mt-1 text-sm text-muted">{formatReleaseYear(movie.releaseYear)}</p>
@@ -945,7 +946,7 @@ function SavedMovieCard({
           )}
         </div>
       </button>
-      <div className="flex flex-wrap gap-1.5 border-t border-line/70 px-3 py-2.5 sm:gap-2 sm:px-4 sm:py-3">
+      <div className="flex flex-wrap gap-1.5 border-t border-line/70 px-3 py-2.5 sm:gap-2 sm:px-4 sm:py-3 md:px-5 md:py-4 lg:px-4 lg:py-3">
         {kind === 'watchlist' && onMarkAsWatched ? (
           <>
             <button
@@ -1069,7 +1070,7 @@ function BottomNav({
   return (
     <nav
       aria-label="Mobile navigation"
-      className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-line/70 bg-graphite-deep/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md sm:hidden"
+      className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-line/70 bg-graphite-deep/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden md:inset-x-auto md:bottom-4 md:left-1/2 md:w-full md:max-w-2xl md:-translate-x-1/2 md:rounded-full md:border md:px-2 md:pb-0 md:shadow-glow"
     >
       {items.map((item) => {
         const isActive = item.id === active;
@@ -1081,7 +1082,7 @@ function BottomNav({
             aria-label={`${item.label} section`}
             aria-current={isActive ? 'page' : undefined}
             onClick={() => onSelect(item.id)}
-            className={`flex min-w-0 flex-col items-center gap-1 px-1 py-2 text-[0.65rem] font-semibold transition duration-200 ${FOCUS_RING} ${
+            className={`flex min-w-0 flex-col items-center gap-1 px-1 py-2 text-[0.65rem] font-semibold transition duration-200 md:gap-1.5 md:px-2 md:py-3 md:text-xs ${FOCUS_RING} ${
               isActive ? 'text-accent' : 'text-muted hover:text-ink'
             }`}
           >
@@ -1093,7 +1094,7 @@ function BottomNav({
               strokeWidth="1.8"
               strokeLinecap="round"
               strokeLinejoin="round"
-              className="h-5 w-5 shrink-0"
+              className="h-5 w-5 shrink-0 md:h-6 md:w-6"
             >
               <path d={item.icon} />
             </svg>
@@ -1426,6 +1427,18 @@ export default function App() {
     setFiltersOpen(false);
   }
 
+  // The desktop filter control shares catalog state with the mobile bottom
+  // navigation, but deliberately keeps the current search, filters and sorting.
+  function handleSelectCatalogType(nextCategory: CatalogCategory) {
+    if (nextCategory === catalogCategory) return;
+
+    setView('movies');
+    setSection(nextCategory === 'movies' ? 'home' : nextCategory);
+    setCatalogCategory(nextCategory);
+    setMoviePage(1);
+    setFeaturedSeed(Math.random());
+  }
+
   function handleSelectLibraryTab(nextView: View) {
     if (selectedMedia !== null) handleCloseMovie();
     setSection('library');
@@ -1594,7 +1607,7 @@ export default function App() {
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center lg:justify-end">
             <nav
               aria-label="Main navigation"
-              className="hidden items-center gap-1 self-start overflow-x-auto rounded-full border border-line/70 bg-card/60 p-1 sm:flex"
+              className="hidden items-center gap-1 self-start overflow-x-auto rounded-full border border-line/70 bg-card/60 p-1 lg:flex"
             >
               <button
                 type="button"
@@ -1623,7 +1636,7 @@ export default function App() {
             </nav>
 
             {showSearch && (
-              <div role="search" className="relative w-full sm:max-w-xs">
+              <div role="search" className="relative w-full sm:max-w-xs md:max-w-sm lg:max-w-xs">
                 <label htmlFor="movie-search" className="sr-only">
                   Search by title
                 </label>
@@ -1655,14 +1668,14 @@ export default function App() {
 
       {showSearch && (
         <div className="border-b border-line/70 bg-graphite-deep/60">
-          <div className="mx-auto max-w-7xl px-4 py-4 sm:px-6">
-            <div className="mb-3 flex items-center justify-between gap-3 sm:hidden">
+          <div className="mx-auto max-w-7xl px-4 py-4 sm:px-6 md:py-5 lg:py-4">
+            <div className="mb-3 flex items-center justify-between gap-3 lg:hidden md:mb-4">
               <button
                 type="button"
                 aria-expanded={filtersOpen}
                 aria-controls="movie-filters"
                 onClick={() => setFiltersOpen((open) => !open)}
-                className={`${SECONDARY_BUTTON} h-9 px-3`}
+                className={`${SECONDARY_BUTTON} h-9 px-3 md:h-10 md:px-4`}
               >
                 <svg
                   aria-hidden="true"
@@ -1678,14 +1691,34 @@ export default function App() {
                 Filters
               </button>
               {(selectedGenre !== null || selectedCountry !== null || ratingRangeActive) && (
-                <span className="rounded-full border border-accent/40 bg-accent/10 px-2.5 py-1 text-xs font-semibold text-accent">
+                <span className="rounded-full border border-accent/40 bg-accent/10 px-2.5 py-1 text-xs font-semibold text-accent md:px-3 md:py-1.5">
                   Active
                 </span>
               )}
             </div>
 
-            <div id="movie-filters" className={`${filtersOpen ? 'block' : 'hidden'} sm:block`}>
-              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-[minmax(0,1.05fr)_minmax(0,0.9fr)_minmax(0,1.45fr)_minmax(0,0.95fr)] xl:items-end">
+            <div id="movie-filters" className={`${filtersOpen ? 'block' : 'hidden'} lg:block`}>
+              {/* Desktop gets the same catalog choice as the mobile bottom
+                  navigation, inline with the other filters. */}
+              <div className="mb-4 hidden items-center gap-3 border-b border-line/50 pb-4 lg:flex">
+                <label htmlFor="content-type" className={FILTER_GROUP_LABEL}>
+                  Content type
+                </label>
+                <select
+                  id="content-type"
+                  value={catalogCategory}
+                  onChange={(event) =>
+                    handleSelectCatalogType(event.target.value as CatalogCategory)
+                  }
+                  className={`${FILTER_SELECT} h-10`}
+                >
+                  <option value="movies">Movies</option>
+                  <option value="animation">Animation</option>
+                  <option value="series">Series</option>
+                </select>
+              </div>
+
+              <div className="grid gap-3 md:grid-cols-2 md:gap-4 lg:gap-3 xl:grid-cols-[minmax(0,1.05fr)_minmax(0,0.9fr)_minmax(0,1.45fr)_minmax(0,0.95fr)] xl:items-end">
               <YearRangeFilter
                 from={yearFrom}
                 to={yearTo}
@@ -1760,7 +1793,7 @@ export default function App() {
               </div>
             </div>
 
-            <div className="mt-4 flex flex-col gap-3 border-t border-line/50 pt-4 lg:flex-row lg:items-end lg:justify-between">
+            <div className="mt-4 flex flex-col gap-3 border-t border-line/50 pt-4 md:flex-row md:items-end md:justify-between">
               <RatingRangeFilter
                 minInput={minRatingInput}
                 maxInput={maxRatingInput}
@@ -1772,7 +1805,7 @@ export default function App() {
                 onMaxBlur={normalizeMaxRating}
               />
 
-              <button type="button" onClick={handleClearFilters} className={`${SECONDARY_BUTTON} h-10 self-start lg:self-auto`}>
+              <button type="button" onClick={handleClearFilters} className={`${SECONDARY_BUTTON} h-10 self-start md:self-auto`}>
                 Clear Filters
               </button>
               </div>
@@ -1781,7 +1814,7 @@ export default function App() {
         </div>
       )}
 
-      <main className="mx-auto max-w-7xl px-4 pt-8 pb-28 sm:px-6 sm:pb-16">
+      <main className="mx-auto max-w-7xl px-4 pt-8 pb-28 sm:px-6 lg:pb-16">
         {selectedMedia === null ? (
           view === 'movies' ? (
             <>
@@ -1944,7 +1977,7 @@ export default function App() {
             </>
           ) : (
             <>
-              <nav aria-label="Library sections" className="mb-5 flex gap-2 sm:hidden">
+              <nav aria-label="Library sections" className="mb-5 flex gap-2 lg:hidden md:mb-6">
                 <button
                   type="button"
                   aria-label="Watchlist tab"
