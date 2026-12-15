@@ -21,20 +21,170 @@ const movies = [
   },
 ];
 
-function mockMoviesFetch(response: Response | Promise<Response> | (() => Response | Promise<Response>)) {
-  const fetchMock = vi.fn().mockImplementation(() => {
-    if (typeof response === 'function') return Promise.resolve(response());
-    return Promise.resolve(response);
-  });
-  vi.stubGlobal('fetch', fetchMock);
-  return fetchMock;
-}
+const defaultGenres = [
+  { id: 28, name: 'Action' },
+  { id: 18, name: 'Drama' },
+  { id: 35, name: 'Comedy' },
+  { id: 878, name: 'Science Fiction' },
+];
+
+const defaultCountries = [
+  { code: 'US', name: 'United States of America' },
+  { code: 'GB', name: 'United Kingdom' },
+  { code: 'JP', name: 'Japan' },
+];
+
+const defaultYears = [2024, 2022, 2008, 1999];
+
+type MockMovie = Record<string, unknown> & { id: number; title: string };
+type FetchMock = ReturnType<typeof vi.fn>;
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: { 'Content-Type': 'application/json' },
   });
+}
+
+function parseUrl(input: RequestInfo | URL): URL {
+  const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+  return new URL(raw, 'http://localhost');
+}
+
+function movieMatchesFilters(movie: MockMovie, params: URLSearchParams): boolean {
+  const search = params.get('search')?.trim().toLowerCase();
+  if (search && !String(movie.title).toLowerCase().includes(search)) return false;
+
+  const genre = params.get('genre');
+  if (genre) {
+    const genreNameById = new Map(defaultGenres.map((g) => [String(g.id), g.name]));
+    const wanted = genreNameById.get(genre);
+    const genres = Array.isArray(movie.genres) ? (movie.genres as string[]) : [];
+    if (!wanted || !genres.includes(wanted)) return false;
+  }
+
+  const yearFrom = params.get('yearFrom');
+  const yearTo = params.get('yearTo');
+  const year = typeof movie.releaseYear === 'number' ? movie.releaseYear : null;
+  if (yearFrom && (year === null || year < Number(yearFrom))) return false;
+  if (yearTo && (year === null || year > Number(yearTo))) return false;
+
+  const country = params.get('country');
+  if (country) {
+    const countryName = defaultCountries.find((c) => c.code === country)?.name;
+    const countries = Array.isArray(movie.productionCountries) ? (movie.productionCountries as string[]) : [];
+    if (!countryName || !countries.includes(countryName)) return false;
+  }
+
+  const minRating = params.get('minRating');
+  const maxRating = params.get('maxRating');
+  const rating = typeof movie.rating === 'number' ? movie.rating : null;
+  if (minRating !== null && (rating === null || rating < Number(minRating))) return false;
+  if (maxRating !== null && (rating === null || rating > Number(maxRating))) return false;
+  return true;
+}
+
+function defaultMoviesForParams(params: URLSearchParams): { movies: MockMovie[]; page: number; totalPages: number } {
+  const category = params.get('category');
+  if (category === 'animation') {
+    return { movies: [], page: 1, totalPages: 1 };
+  }
+  if (category === 'series') {
+    return { movies: [], page: 1, totalPages: 1 };
+  }
+  const page = Number(params.get('page') ?? '1');
+  const filtered = (movies as MockMovie[]).filter((movie) => movieMatchesFilters(movie, params));
+  return { movies: filtered, page, totalPages: 1 };
+}
+
+function installFetchMock(options: {
+  movies?: MockMovie[] | ((params: URLSearchParams) => { movies: MockMovie[]; page?: number; totalPages?: number } | MockMovie[]);
+  genres?: Array<{ id: number; name: string }> | ((category: string | null) => Array<{ id: number; name: string }>);
+  years?: number[] | ((category: string | null) => number[]);
+  countries?: Array<{ code: string; name: string }>;
+  movieDetails?: Record<number, unknown>;
+  tvDetails?: Record<number, unknown>;
+  onMovies?: (params: URLSearchParams, call: number) => Response | Promise<Response> | null | undefined;
+  onFetch?: (url: URL, call: number) => Response | Promise<Response> | null | undefined;
+} = {}): FetchMock {
+  let moviesCalls = 0;
+  const fetchMock = vi.fn((input: RequestInfo | URL) => {
+    const url = parseUrl(input);
+    const call = fetchMock.mock.calls.length;
+
+    const custom = options.onFetch?.(url, call);
+    if (custom) return Promise.resolve(custom);
+
+    if (url.pathname === '/api/movies/genres') {
+      const category = url.searchParams.get('category');
+      const genres = typeof options.genres === 'function' ? options.genres(category) : (options.genres ?? defaultGenres);
+      return Promise.resolve(jsonResponse({ genres }));
+    }
+    if (url.pathname === '/api/movies/years') {
+      const category = url.searchParams.get('category');
+      const years = typeof options.years === 'function' ? options.years(category) : (options.years ?? defaultYears);
+      return Promise.resolve(jsonResponse({ years }));
+    }
+    if (url.pathname === '/api/movies/countries') {
+      return Promise.resolve(jsonResponse({ countries: options.countries ?? defaultCountries }));
+    }
+    if (url.pathname === '/api/movies') {
+      moviesCalls += 1;
+      const moviesCustom = options.onMovies?.(url.searchParams, moviesCalls);
+      if (moviesCustom) return Promise.resolve(moviesCustom);
+      if (typeof options.movies === 'function') {
+        const result = options.movies(url.searchParams);
+        const payload = Array.isArray(result) ? { movies: result, page: 1, totalPages: 1 } : { page: 1, totalPages: 1, ...result };
+        return Promise.resolve(jsonResponse(payload));
+      }
+      if (options.movies) {
+        return Promise.resolve(jsonResponse({ movies: options.movies, page: 1, totalPages: 1 }));
+      }
+      return Promise.resolve(jsonResponse(defaultMoviesForParams(url.searchParams)));
+    }
+
+    const movieMatch = url.pathname.match(/^\/api\/movies\/(\d+)$/);
+    if (movieMatch) {
+      const id = Number(movieMatch[1]);
+      const movie = options.movieDetails?.[id] ?? (movies as MockMovie[]).find((m) => m.id === id) ?? null;
+      if (!movie) return Promise.resolve(jsonResponse({ error: 'Not found' }, 404));
+      return Promise.resolve(jsonResponse({ movie }));
+    }
+
+    const tvMatch = url.pathname.match(/^\/api\/tv\/(\d+)$/);
+    if (tvMatch) {
+      const id = Number(tvMatch[1]);
+      const movie = options.tvDetails?.[id];
+      if (!movie) return Promise.resolve(jsonResponse({ error: 'Not found' }, 404));
+      return Promise.resolve(jsonResponse({ movie }));
+    }
+
+    return Promise.resolve(jsonResponse({ error: `Unhandled ${url.pathname}${url.search}` }, 404));
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  return fetchMock;
+}
+
+function mockMoviesFetch(response: Response | Promise<Response> | (() => Response | Promise<Response>)) {
+  const fetchMock = vi.fn((input: RequestInfo | URL) => {
+    const url = parseUrl(input);
+    if (url.pathname === '/api/movies/genres') return Promise.resolve(jsonResponse({ genres: defaultGenres }));
+    if (url.pathname === '/api/movies/years') return Promise.resolve(jsonResponse({ years: defaultYears }));
+    if (url.pathname === '/api/movies/countries') return Promise.resolve(jsonResponse({ countries: defaultCountries }));
+    if (url.pathname === '/api/movies') {
+      if (typeof response === 'function') return Promise.resolve(response());
+      return Promise.resolve(response);
+    }
+    const movieMatch = url.pathname.match(/^\/api\/movies\/(\d+)$/);
+    if (movieMatch) {
+      const id = Number(movieMatch[1]);
+      const movie = (movies as MockMovie[]).find((m) => m.id === id);
+      if (movie) return Promise.resolve(jsonResponse({ movie }));
+    }
+    return Promise.resolve(jsonResponse({ error: `Unhandled ${url.pathname}${url.search}` }, 404));
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  return fetchMock;
 }
 
 beforeEach(() => {

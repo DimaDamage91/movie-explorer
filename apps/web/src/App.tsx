@@ -1,9 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  fetchCountries,
+  fetchGenres,
   fetchMovieDetails,
   fetchMovies,
-  fetchProductionCountries,
+  fetchReleaseYears,
   type CatalogCategory,
+  type CatalogFilters,
+  type CountryOption,
+  type GenreOption,
   type MediaType,
   type Movie,
   type MovieVideo,
@@ -118,45 +123,20 @@ function formatCast(cast: string[] | undefined): string[] {
   return cast.map((member) => member.trim()).filter((member) => member !== '');
 }
 
-// Filter options come from the actual movies on the current page, so no
-// hard-coded genre or country lists are needed.
-function availableGenres(movies: Movie[]): string[] {
-  const genres = new Set<string>();
-  for (const movie of movies) {
-    for (const genre of movie.genres ?? []) genres.add(genre);
-  }
-  return [...genres].sort((left, right) => left.localeCompare(right));
-}
-
-function availableCountries(movies: Movie[]): string[] {
-  const countries = new Set<string>();
-  for (const movie of movies) {
-    for (const country of movie.productionCountries ?? []) countries.add(country);
-  }
-  return [...countries].sort((left, right) => left.localeCompare(right));
-}
-
-function mergeStringValues(primary: string[], extra: string[]): string[] {
-  const values = [...primary, ...extra]
-    .map((value) => value.trim())
-    .filter((value) => value !== '');
-  return [...new Set(values)].sort((left, right) => left.localeCompare(right));
-}
-
 // Year inputs are kept as text so an empty field means "no boundary". Only a
 // complete, in-range year becomes an active filter.
 function sanitizeYearInput(value: string): string {
   return value.replace(/[^0-9]/g, '').slice(0, 4);
 }
 
-function parseFilterYear(value: string): number | null {
+function parseFilterYear(value: string, min = MIN_FILTER_YEAR, max = MAX_FILTER_YEAR): number | null {
   if (!/^[0-9]{4}$/.test(value)) return null;
   const year = Number(value);
-  return year >= MIN_FILTER_YEAR && year <= MAX_FILTER_YEAR ? year : null;
+  return year >= min && year <= max ? year : null;
 }
 
-function isYearInputValid(value: string): boolean {
-  return value === '' || parseFilterYear(value) !== null;
+function isYearInputValid(value: string, min: number, max: number): boolean {
+  return value === '' || parseFilterYear(value, min, max) !== null;
 }
 
 function clampRating(value: number): number {
@@ -590,15 +570,19 @@ export function TrailerBackdrop({ title, trailer }: { title: string; trailer: Mo
 function YearRangeFilter({
   from,
   to,
+  min,
+  max,
   onFromChange,
   onToChange,
 }: {
   from: string;
   to: string;
+  min: number;
+  max: number;
   onFromChange: (value: string) => void;
   onToChange: (value: string) => void;
 }) {
-  const invalid = !isYearInputValid(from) || !isYearInputValid(to);
+  const invalid = !isYearInputValid(from, min, max) || !isYearInputValid(to, min, max);
 
   return (
     <fieldset className="flex min-w-0 flex-col gap-1">
@@ -612,8 +596,8 @@ function YearRangeFilter({
             id="filter-year-from"
             type="number"
             inputMode="numeric"
-            min={MIN_FILTER_YEAR}
-            max={MAX_FILTER_YEAR}
+            min={min}
+            max={max}
             step={1}
             placeholder="Any"
             aria-label="From year"
@@ -630,8 +614,8 @@ function YearRangeFilter({
             id="filter-year-to"
             type="number"
             inputMode="numeric"
-            min={MIN_FILTER_YEAR}
-            max={MAX_FILTER_YEAR}
+            min={min}
+            max={max}
             step={1}
             placeholder="Any"
             aria-label="To year"
@@ -643,7 +627,7 @@ function YearRangeFilter({
       </div>
       {invalid && (
         <p role="alert" className="text-[0.65rem] font-medium text-red-300">
-          Enter a year between {MIN_FILTER_YEAR} and {MAX_FILTER_YEAR}.
+          Enter a year between {min} and {max}.
         </p>
       )}
     </fieldset>
@@ -994,37 +978,20 @@ interface SelectedMedia {
 
 interface SectionCopy {
   title: string;
-  subtitle: string;
   heading: string;
 }
 
 function sectionCopy(section: Section): SectionCopy {
   switch (section) {
     case 'animation':
-      return {
-        title: 'Animation',
-        subtitle: 'Animated movies selected from the TMDB Animation genre.',
-        heading: 'Animation',
-      };
+      return { title: 'Animation', heading: 'Animation' };
     case 'series':
-      return {
-        title: 'Series',
-        subtitle: 'Popular TV shows from TMDB.',
-        heading: 'TV Shows',
-      };
+      return { title: 'Series', heading: 'TV Shows' };
     case 'movies':
-      return {
-        title: 'Movies',
-        subtitle: 'Browse popular movies and find something to watch next.',
-        heading: 'Movies',
-      };
+      return { title: 'Movies', heading: 'Movies' };
     case 'home':
     default:
-      return {
-        title: 'Discover movies',
-        subtitle: 'Browse popular movies and find something to watch next.',
-        heading: 'Movies',
-      };
+      return { title: 'Discover movies', heading: 'Movies' };
   }
 }
 
@@ -1127,9 +1094,14 @@ export default function App() {
   const [minRatingInput, setMinRatingInput] = useState(String(MIN_RATING));
   const [maxRatingInput, setMaxRatingInput] = useState(String(MAX_RATING));
   const [sortBy, setSortBy] = useState<SortOption>(DEFAULT_SORT);
-  // Every country TMDB knows about fills the country filter. The list falls
-  // back to the countries on the current page if that request fails.
-  const [catalogCountries, setCatalogCountries] = useState<string[]>([]);
+  // Filter options come from TMDB metadata, never from the loaded page. Genres
+  // and the year range follow the selected content type; countries are shared.
+  const [genreOptions, setGenreOptions] = useState<GenreOption[]>([]);
+  const [countryOptions, setCountryOptions] = useState<CountryOption[]>([]);
+  const [yearRange, setYearRange] = useState<{ min: number; max: number }>({
+    min: MIN_FILTER_YEAR,
+    max: MAX_FILTER_YEAR,
+  });
   // The featured movie's trailer is loaded only for the Discover banner.
   const [featuredTrailer, setFeaturedTrailer] = useState<{
     id: number;
@@ -1182,8 +1154,36 @@ export default function App() {
 
   useEffect(() => {
     const controller = new AbortController();
+    const filters: CatalogFilters = {};
 
-    fetchMovies(activeSearch, moviePage, controller.signal, catalogCategory)
+    const from = parseFilterYear(yearFrom);
+    const to = parseFilterYear(yearTo);
+    if (from !== null) filters.yearFrom = from;
+    if (to !== null) filters.yearTo = to;
+
+    if (genreFilter !== ALL_FILTER) {
+      const genre = genreOptions.find((option) => option.name === genreFilter);
+      if (genre) filters.genreId = genre.id;
+    }
+    if (countryFilter !== ALL_FILTER) {
+      const country = countryOptions.find((option) => option.name === countryFilter);
+      if (country) filters.country = country.code;
+    }
+
+    const min = parseRatingInput(minRatingInput);
+    const max = parseRatingInput(maxRatingInput);
+    if (min !== null && min > MIN_RATING) filters.minRating = min;
+    if (max !== null && max < MAX_RATING) filters.maxRating = max;
+
+    fetchMovies(
+      {
+        search: activeSearch || undefined,
+        page: moviePage,
+        category: catalogCategory,
+        ...filters,
+      },
+      controller.signal,
+    )
       .then((moviePageResult) => {
         if (controller.signal.aborted) return;
         setMoviesStatus({
@@ -1201,23 +1201,66 @@ export default function App() {
       });
 
     return () => controller.abort();
-  }, [reloadToken, activeSearch, moviePage, catalogCategory]);
+  }, [
+    reloadToken,
+    activeSearch,
+    moviePage,
+    catalogCategory,
+    genreFilter,
+    genreOptions,
+    countryFilter,
+    countryOptions,
+    yearFrom,
+    yearTo,
+    minRatingInput,
+    maxRatingInput,
+  ]);
 
-  // The country filter lists the countries TMDB knows, not only the current page.
+  // Genre options and the supported year range are catalog metadata. They are
+  // fetched from the backend for the selected content type and stay available
+  // while the catalog is loading, empty or filtered.
   useEffect(() => {
     const controller = new AbortController();
 
-    fetchProductionCountries(controller.signal)
+    setGenreOptions([]);
+    Promise.all([
+      fetchGenres(catalogCategory, controller.signal).catch(() => [] as GenreOption[]),
+      fetchReleaseYears(catalogCategory, controller.signal).catch(() => [] as number[]),
+    ]).then(([genres, years]) => {
+      if (controller.signal.aborted) return;
+      setGenreOptions([...genres].sort((left, right) => left.name.localeCompare(right.name)));
+      if (years.length > 0) {
+        setYearRange({ min: Math.min(...years), max: Math.max(...years) });
+      }
+    });
+
+    return () => controller.abort();
+  }, [catalogCategory]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    fetchCountries(controller.signal)
       .then((countries) => {
         if (controller.signal.aborted) return;
-        setCatalogCountries(countries);
+        setCountryOptions(countries);
       })
       .catch(() => {
-        // The countries from the current page still populate the filter.
+        // Without TMDB configuration the filter keeps its "All countries" option.
       });
 
     return () => controller.abort();
   }, []);
+
+  // A genre may not exist in the newly selected catalog. Keep the choice when
+  // the same genre name exists there; otherwise reset only that incompatible
+  // filter. Year, rating, country, search and sorting are preserved.
+  useEffect(() => {
+    if (genreFilter === ALL_FILTER || genreOptions.length === 0) return;
+    if (!genreOptions.some((option) => option.name === genreFilter)) {
+      setGenreFilter(ALL_FILTER);
+    }
+  }, [genreFilter, genreOptions]);
 
   useEffect(() => {
     if (selectedMedia === null) return;
@@ -1315,23 +1358,33 @@ export default function App() {
     setMoviePage(nextPage);
   }
 
+  // Changing one filter restarts pagination so a later page is never combined
+  // with a different set of Discover parameters.
+  function restartCatalog() {
+    setMoviesStatus({ state: 'loading' });
+    setMoviePage(1);
+    setFeaturedSeed(Math.random());
+  }
+
   // Changing one year boundary clamps the other so the minimum can never pass
   // the maximum. An empty field removes that boundary.
   function handleYearFromChange(value: string) {
     const next = sanitizeYearInput(value);
     setYearFrom(next);
+    restartCatalog();
 
-    const from = parseFilterYear(next);
-    const to = parseFilterYear(yearTo);
+    const from = parseFilterYear(next, yearRange.min, yearRange.max);
+    const to = parseFilterYear(yearTo, yearRange.min, yearRange.max);
     if (from !== null && to !== null && from > to) setYearTo(next);
   }
 
   function handleYearToChange(value: string) {
     const next = sanitizeYearInput(value);
     setYearTo(next);
+    restartCatalog();
 
-    const from = parseFilterYear(yearFrom);
-    const to = parseFilterYear(next);
+    const from = parseFilterYear(yearFrom, yearRange.min, yearRange.max);
+    const to = parseFilterYear(next, yearRange.min, yearRange.max);
     if (from !== null && to !== null && to < from) setYearFrom(next);
   }
 
@@ -1339,6 +1392,7 @@ export default function App() {
   // decimal like "8.5" is not lost after the ".". Values are clamped on blur.
   function handleMinRatingChange(value: string) {
     setMinRatingInput(value);
+    restartCatalog();
 
     const parsed = parseRatingInput(value);
     if (parsed !== null && parsed > maxRating) setMaxRatingInput(value);
@@ -1346,6 +1400,7 @@ export default function App() {
 
   function handleMaxRatingChange(value: string) {
     setMaxRatingInput(value);
+    restartCatalog();
 
     const parsed = parseRatingInput(value);
     if (parsed !== null && parsed < minRating) setMinRatingInput(value);
@@ -1361,6 +1416,16 @@ export default function App() {
     if (parsed !== null) setMaxRatingInput(String(parsed));
   }
 
+  function handleGenreChange(value: string) {
+    setGenreFilter(value);
+    restartCatalog();
+  }
+
+  function handleCountryChange(value: string) {
+    setCountryFilter(value);
+    restartCatalog();
+  }
+
   function handleClearFilters() {
     setYearFrom('');
     setYearTo('');
@@ -1370,6 +1435,7 @@ export default function App() {
     setMinRatingInput(String(MIN_RATING));
     setMaxRatingInput(String(MAX_RATING));
     setSortBy(DEFAULT_SORT);
+    restartCatalog();
   }
 
   function resetCatalog() {
@@ -1409,8 +1475,8 @@ export default function App() {
     setSection('library');
   }
 
-  // The mobile bottom navigation selects a real catalog. Switching sections
-  // starts at page one without an old search term carrying over.
+  // The mobile bottom navigation selects a real catalog. Search, filters and
+  // sorting carry over; only pagination restarts for the new Discover query.
   function handleSelectSection(nextSection: Section) {
     if (selectedMedia !== null) handleCloseMovie();
 
@@ -1423,7 +1489,7 @@ export default function App() {
     setSection(nextSection);
     setView('movies');
     setCatalogCategory(catalogCategoryForSection(nextSection));
-    resetCatalog();
+    restartCatalog();
     setFiltersOpen(false);
   }
 
@@ -1435,8 +1501,7 @@ export default function App() {
     setView('movies');
     setSection(nextCategory === 'movies' ? 'home' : nextCategory);
     setCatalogCategory(nextCategory);
-    setMoviePage(1);
-    setFeaturedSeed(Math.random());
+    restartCatalog();
   }
 
   function handleSelectLibraryTab(nextView: View) {
@@ -1463,66 +1528,39 @@ export default function App() {
   }
 
   const pageMovies = moviesStatus.state === 'ready' ? moviesStatus.movies : [];
-  const minimumYear = parseFilterYear(yearFrom);
-  const maximumYear = parseFilterYear(yearTo);
-  const selectedGenre = genreFilter === ALL_FILTER ? null : genreFilter;
-  const selectedCountry = countryFilter === ALL_FILTER ? null : countryFilter;
   const minRating = parseRatingInput(minRatingInput) ?? MIN_RATING;
   const maxRating = parseRatingInput(maxRatingInput) ?? MAX_RATING;
   // The default 0–10 range means "all ratings", including movies without a rating.
   const ratingRangeActive = minRating > MIN_RATING || maxRating < MAX_RATING;
+  const yearFilterActive = yearFrom !== '' || yearTo !== '';
+  const catalogFiltersActive =
+    yearFilterActive ||
+    genreFilter !== ALL_FILTER ||
+    countryFilter !== ALL_FILTER ||
+    ratingRangeActive;
 
-  // Filters and sorting are applied to the movies already loaded from the API,
-  // so searching, filtering and sorting never send extra requests.
-  const filteredMovies = pageMovies.filter((movie) => {
-    if (
-      minimumYear !== null &&
-      (movie.releaseYear === null || movie.releaseYear < minimumYear)
-    ) {
-      return false;
-    }
-    if (maximumYear !== null && (movie.releaseYear === null || movie.releaseYear > maximumYear)) {
-      return false;
-    }
-    if (selectedGenre !== null && !(movie.genres ?? []).includes(selectedGenre)) return false;
-    if (
-      selectedCountry !== null &&
-      !(movie.productionCountries ?? []).some(
-        (country) => country.trim().toLowerCase() === selectedCountry.trim().toLowerCase(),
-      )
-    ) {
-      return false;
-    }
-    if (
-      ratingRangeActive &&
-      (movie.rating === null || movie.rating < minRating || movie.rating > maxRating)
-    ) {
-      return false;
-    }
-    return true;
-  });
-  const visibleMovies = sortMovies(filteredMovies, sortBy);
+  // Sorting stays client-side over the page returned by TMDB Discover. Every
+  // other filter has already been applied by the backend.
+  const visibleMovies = sortMovies(pageMovies, sortBy);
 
-  const genreOptions = availableGenres(pageMovies);
-  const countryOptions = mergeStringValues(catalogCountries, availableCountries(pageMovies));
-  // Keep a selected value in the list even when the current page has no such
-  // movie, so pagination or a new search cannot silently change the filter.
-  const genreFilterOptions =
-    selectedGenre === null || genreOptions.includes(selectedGenre)
-      ? genreOptions
-      : [...genreOptions, selectedGenre].sort((left, right) => left.localeCompare(right));
-  const countryFilterOptions =
-    selectedCountry === null || countryOptions.includes(selectedCountry)
-      ? countryOptions
-      : [...countryOptions, selectedCountry].sort((left, right) => left.localeCompare(right));
-  const countrySearchTerm = countrySearch.trim().toLowerCase();
-  const visibleCountryOptions =
-    countrySearchTerm === ''
+  const genreFilterOptions = genreOptions.map((option) => option.name);
+  const countryFilterOptions = countryOptions.map((option) => option.name);
+  // Keep a selected value selectable even if metadata is temporarily unavailable.
+  const visibleGenreOptions =
+    genreFilter === ALL_FILTER || genreFilterOptions.includes(genreFilter)
+      ? genreFilterOptions
+      : [...genreFilterOptions, genreFilter].sort((left, right) => left.localeCompare(right));
+  const visibleCountryNames =
+    countryFilter === ALL_FILTER || countryFilterOptions.includes(countryFilter)
       ? countryFilterOptions
-      : countryFilterOptions.filter(
-          (country) =>
-            country.toLowerCase().includes(countrySearchTerm) || country === selectedCountry,
-        );
+      : [...countryFilterOptions, countryFilter].sort((left, right) => left.localeCompare(right));
+  const countrySearchTerm = countrySearch.trim().toLowerCase();
+  const visibleCountryOptions = visibleCountryNames.filter(
+    (country) =>
+      countrySearchTerm === '' ||
+      country.toLowerCase().includes(countrySearchTerm) ||
+      country === countryFilter,
+  );
 
   // Prefer entries with artwork so the backdrop/poster fallback stays
   // meaningful. The seed changes on Home navigation, retry and pagination, so
@@ -1690,7 +1728,7 @@ export default function App() {
                 </svg>
                 Filters
               </button>
-              {(selectedGenre !== null || selectedCountry !== null || ratingRangeActive) && (
+              {catalogFiltersActive && (
                 <span className="rounded-full border border-accent/40 bg-accent/10 px-2.5 py-1 text-xs font-semibold text-accent md:px-3 md:py-1.5">
                   Active
                 </span>
@@ -1722,6 +1760,8 @@ export default function App() {
               <YearRangeFilter
                 from={yearFrom}
                 to={yearTo}
+                min={yearRange.min}
+                max={yearRange.max}
                 onFromChange={handleYearFromChange}
                 onToChange={handleYearToChange}
               />
@@ -1731,11 +1771,11 @@ export default function App() {
                 <select
                   id="filter-genre"
                   value={genreFilter}
-                  onChange={(event) => setGenreFilter(event.target.value)}
+                  onChange={(event) => handleGenreChange(event.target.value)}
                   className={`${FILTER_SELECT} h-10 w-full`}
                 >
                   <option value={ALL_FILTER}>All genres</option>
-                  {genreFilterOptions.map((genre) => (
+                  {visibleGenreOptions.map((genre) => (
                     <option key={genre} value={genre}>
                       {genre}
                     </option>
@@ -1760,7 +1800,7 @@ export default function App() {
                   <select
                     id="filter-country"
                     value={countryFilter}
-                    onChange={(event) => setCountryFilter(event.target.value)}
+                    onChange={(event) => handleCountryChange(event.target.value)}
                     className="h-10 w-full min-w-0 border-0 bg-card px-3 py-2 text-sm font-medium text-ink focus:outline-none focus:ring-2 focus:ring-inset focus:ring-accent/50"
                   >
                     <option value={ALL_FILTER}>All countries</option>
@@ -1822,9 +1862,6 @@ export default function App() {
                 <h1 className="text-2xl font-bold tracking-tight text-ink sm:text-3xl">
                   {sectionCopy(section).title}
                 </h1>
-                <p className="mt-1 text-sm text-muted sm:text-base">
-                  {sectionCopy(section).subtitle}
-                </p>
               </div>
 
               {section === 'home' && activeSearch === '' && featuredMovie && (
@@ -1904,24 +1941,22 @@ export default function App() {
                 {moviesStatus.state === 'ready' && moviesStatus.movies.length === 0 && (
                   <EmptyState
                     kind="movies"
-                    title={activeSearch ? `No results for “${activeSearch}”` : 'No movies available'}
+                    title={
+                      activeSearch
+                        ? `No results for “${activeSearch}”`
+                        : catalogFiltersActive
+                          ? 'No movies match your filters'
+                          : 'No movies available'
+                    }
                     description={
                       activeSearch
                         ? 'No movie title matches your search. Try a different title or clear the search.'
-                        : 'There are no movies to show right now. Please check back later.'
+                        : catalogFiltersActive
+                          ? 'Try changing the year, genre, country or rating, or clear the filters to see more movies.'
+                          : 'There are no movies to show right now. Please check back later.'
                     }
                   />
                 )}
-
-                {moviesStatus.state === 'ready' &&
-                  moviesStatus.movies.length > 0 &&
-                  visibleMovies.length === 0 && (
-                    <EmptyState
-                      kind="movies"
-                      title="No movies match your filters"
-                      description="Try changing the year, genre, country or rating, or clear the filters to see more movies."
-                    />
-                  )}
 
                 {moviesStatus.state === 'ready' && visibleMovies.length > 0 && (
                   <>

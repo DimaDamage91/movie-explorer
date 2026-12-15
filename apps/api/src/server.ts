@@ -4,9 +4,18 @@ import { fileURLToPath } from 'node:url';
 import express, { type Express, type Response } from 'express';
 import { movieService } from './movies/movieService.ts';
 import { TmdbApiError, TmdbConfigurationError } from './movies/tmdbMovieRepository.ts';
-import type { CatalogCategory, MediaType, MovieListResponse } from './movies/types.ts';
+import type {
+  CatalogCategory,
+  CatalogFilters,
+  MediaType,
+  MovieListResponse,
+} from './movies/types.ts';
 
 const MAX_MOVIE_PAGE = 500;
+const MIN_FILTER_YEAR = 1800;
+const MAX_FILTER_YEAR = 2100;
+const MIN_FILTER_RATING = 0;
+const MAX_FILTER_RATING = 10;
 const CATALOG_CATEGORIES: CatalogCategory[] = ['movies', 'animation', 'series'];
 
 function parseMoviePage(value: unknown): number | null {
@@ -24,6 +33,38 @@ function parseCatalogCategory(value: unknown): CatalogCategory | null {
     return null;
   }
   return value as CatalogCategory;
+}
+
+// undefined means the parameter was absent; null means it was present but
+// invalid. This lets every filter reject repeated or malformed values.
+function parseOptionalInteger(
+  value: unknown,
+  minimum: number,
+  maximum: number,
+): number | null | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || !/^[0-9]+$/.test(value)) return null;
+
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed) || parsed < minimum || parsed > maximum) return null;
+  return parsed;
+}
+
+function parseOptionalRating(value: unknown): number | null | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || value.trim() === '') return null;
+
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed < MIN_FILTER_RATING || parsed > MAX_FILTER_RATING) {
+    return null;
+  }
+  return parsed;
+}
+
+function parseOptionalCode(value: unknown): string | null | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== 'string' || !/^[A-Za-z]{2}$/.test(value)) return null;
+  return value.toUpperCase();
 }
 
 function sendMovieError(response: Response, error: unknown, fallbackMessage: string) {
@@ -72,7 +113,6 @@ app.get('/api/movies', async (request, response) => {
   }
 
   const page = parseMoviePage(request.query.page);
-
   if (page === null) {
     response.status(400).json({ error: `Page must be an integer between 1 and ${MAX_MOVIE_PAGE}` });
     return;
@@ -86,12 +126,52 @@ app.get('/api/movies', async (request, response) => {
     return;
   }
 
+  const genreId = parseOptionalInteger(request.query.genre, 1, Number.MAX_SAFE_INTEGER);
+  const yearFrom = parseOptionalInteger(request.query.yearFrom, MIN_FILTER_YEAR, MAX_FILTER_YEAR);
+  const yearTo = parseOptionalInteger(request.query.yearTo, MIN_FILTER_YEAR, MAX_FILTER_YEAR);
+  const country = parseOptionalCode(request.query.country);
+  const minRating = parseOptionalRating(request.query.minRating);
+  const maxRating = parseOptionalRating(request.query.maxRating);
+
+  if (genreId === null) {
+    response.status(400).json({ error: 'Genre must be a positive integer' });
+    return;
+  }
+  if (yearFrom === null || yearTo === null) {
+    response.status(400).json({
+      error: `Year must be an integer between ${MIN_FILTER_YEAR} and ${MAX_FILTER_YEAR}`,
+    });
+    return;
+  }
+  if (yearFrom !== undefined && yearTo !== undefined && yearFrom > yearTo) {
+    response.status(400).json({ error: 'From year must not be after to year' });
+    return;
+  }
+  if (country === null) {
+    response.status(400).json({ error: 'Country must be a two-letter code' });
+    return;
+  }
+  if (minRating === null || maxRating === null) {
+    response.status(400).json({ error: 'Rating must be a number between 0 and 10' });
+    return;
+  }
+  if (minRating !== undefined && maxRating !== undefined && minRating > maxRating) {
+    response.status(400).json({ error: 'Minimum rating must not be greater than maximum rating' });
+    return;
+  }
+
+  const filters: CatalogFilters = {};
+  if (genreId !== undefined) filters.genreId = genreId;
+  if (yearFrom !== undefined) filters.yearFrom = yearFrom;
+  if (yearTo !== undefined) filters.yearTo = yearTo;
+  if (country !== undefined) filters.country = country;
+  // The 0–10 default means "all ratings", so it must not turn a plain title
+  // search into a filtered Discover request.
+  if (minRating !== undefined && minRating > MIN_FILTER_RATING) filters.minRating = minRating;
+  if (maxRating !== undefined && maxRating < MAX_FILTER_RATING) filters.maxRating = maxRating;
+
   try {
-    // Keep the default call signature stable for existing consumers and tests.
-    const moviePage =
-      category === 'movies'
-        ? await movieService.listMovies(search, page)
-        : await movieService.listMovies(search, page, category);
+    const moviePage = await movieService.listMovies(search, page, category, filters);
     const body: MovieListResponse = {
       movies: moviePage.movies,
       page: moviePage.page,
@@ -103,10 +183,33 @@ app.get('/api/movies', async (request, response) => {
   }
 });
 
-app.get('/api/movies/years', async (_request, response) => {
+app.get('/api/movies/genres', async (request, response) => {
+  const category = parseCatalogCategory(request.query.category);
+  if (category === null) {
+    response.status(400).json({
+      error: `Category must be one of: ${CATALOG_CATEGORIES.join(', ')}`,
+    });
+    return;
+  }
+
   try {
-    const years = await movieService.listReleaseYears();
-    response.json({ years });
+    response.json({ genres: await movieService.listGenres(category) });
+  } catch (error) {
+    sendMovieError(response, error, 'Failed to load movie genres');
+  }
+});
+
+app.get('/api/movies/years', async (request, response) => {
+  const category = parseCatalogCategory(request.query.category);
+  if (category === null) {
+    response.status(400).json({
+      error: `Category must be one of: ${CATALOG_CATEGORIES.join(', ')}`,
+    });
+    return;
+  }
+
+  try {
+    response.json({ years: await movieService.listReleaseYears(category) });
   } catch (error) {
     sendMovieError(response, error, 'Failed to load release years');
   }
@@ -114,8 +217,7 @@ app.get('/api/movies/years', async (_request, response) => {
 
 app.get('/api/movies/countries', async (_request, response) => {
   try {
-    const countries = await movieService.listProductionCountries();
-    response.json({ countries });
+    response.json({ countries: await movieService.listCountries() });
   } catch (error) {
     sendMovieError(response, error, 'Failed to load production countries');
   }

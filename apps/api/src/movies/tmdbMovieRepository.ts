@@ -1,4 +1,13 @@
-import type { CatalogCategory, MediaType, Movie, MoviePage, MovieVideo } from './types.ts';
+import type {
+  CatalogCategory,
+  CatalogFilters,
+  CountryOption,
+  GenreOption,
+  MediaType,
+  Movie,
+  MoviePage,
+  MovieVideo,
+} from './types.ts';
 import type { MovieRepository } from './movieRepository.ts';
 
 const DEFAULT_BASE_URL = 'https://api.themoviedb.org/3';
@@ -14,10 +23,10 @@ const MAX_CAST_MEMBERS = 5;
 const GENRE_LIST_TTL_MS = 24 * 60 * 60 * 1000;
 const MOVIE_DETAILS_TTL_MS = 60 * 60 * 1000;
 const MAX_DETAILS_CONCURRENCY = 6;
-// TMDB has no "release years" endpoint, so the year filter is built from the
-// first pages of the popular catalog. The result is cached for a day.
-const RELEASE_YEAR_PAGES = 5;
-const RELEASE_YEARS_TTL_MS = 24 * 60 * 60 * 1000;
+// TMDB has no release-year metadata endpoint. A fixed, broad range keeps the
+// filter independent of the current results and never samples the catalog.
+const MIN_CATALOG_YEAR = 1800;
+const MAX_CATALOG_YEAR = 2100;
 // TMDB's configuration endpoint lists every country its data can reference.
 const COUNTRY_LIST_TTL_MS = 24 * 60 * 60 * 1000;
 // TMDB's Animation genre id, used with /discover so the Animation section is
@@ -151,22 +160,26 @@ function mapGenreIds(value: unknown, genreNames: Map<number, string>): string[] 
 }
 
 // TMDB's /configuration/countries response is an array of
-// { iso_3166_1, english_name, native_name } records.
-function mapCountryList(payload: unknown): string[] {
+// { iso_3166_1, english_name, native_name } records. Keep the code so the
+// frontend can send Discover's with_origin_country parameter without guessing.
+function mapCountryOptions(payload: unknown): CountryOption[] {
   if (!Array.isArray(payload)) return [];
 
-  const names = new Set<string>();
+  const countries = new Map<string, CountryOption>();
   for (const entry of payload) {
     if (!isRecord(entry)) continue;
 
+    const code = asNonEmptyString(entry.iso_3166_1)?.toUpperCase() ?? null;
     const name =
       asNonEmptyString(entry.english_name) ??
       asNonEmptyString(entry.name) ??
-      asNonEmptyString(entry.iso_3166_1);
-    if (name !== null) names.add(name);
+      code;
+    if (code === null || name === null || !/^[A-Z]{2}$/.test(code)) continue;
+
+    countries.set(code, { code, name });
   }
 
-  return [...names].sort((left, right) => left.localeCompare(right));
+  return [...countries.values()].sort((left, right) => left.name.localeCompare(right.name));
 }
 
 // TMDB returns production countries as { iso_3166_1, name }. The readable name
@@ -386,6 +399,14 @@ function normalizePage(page: number | undefined): number {
   return Math.min(page, MAX_TMDB_PAGE);
 }
 
+function mediaTypeForCategory(category: CatalogCategory): MediaType {
+  return category === 'series' ? 'tv' : 'movie';
+}
+
+function hasCatalogFilters(filters: CatalogFilters): boolean {
+  return Object.values(filters).some((value) => value !== undefined);
+}
+
 export class TmdbMovieRepository implements MovieRepository {
   private readonly apiKey: string | undefined;
   private readonly accessToken: string | undefined;
@@ -410,12 +431,9 @@ export class TmdbMovieRepository implements MovieRepository {
     { videos: MovieVideo[] | undefined; expiresAt: number }
   >();
   private readonly pendingVideos = new Map<string, Promise<MovieVideo[] | undefined>>();
-  private releaseYears: number[] | null = null;
-  private releaseYearsExpiresAt = 0;
-  private pendingReleaseYears: Promise<number[]> | null = null;
-  private productionCountries: string[] | null = null;
-  private productionCountriesExpiresAt = 0;
-  private pendingProductionCountries: Promise<string[]> | null = null;
+  private countryOptions: CountryOption[] | null = null;
+  private countryOptionsExpiresAt = 0;
+  private pendingCountryOptions: Promise<CountryOption[]> | null = null;
 
   constructor(options: TmdbMovieRepositoryOptions = {}) {
     this.apiKey = options.apiKey;
@@ -427,47 +445,91 @@ export class TmdbMovieRepository implements MovieRepository {
     this.fetchFn = options.fetch ?? globalThis.fetch;
   }
 
-  async listMovies(page = 1, category: CatalogCategory = 'movies'): Promise<MoviePage> {
-    const mediaType: MediaType = category === 'series' ? 'tv' : 'movie';
-    const params: Record<string, string> = { page: String(normalizePage(page)) };
+  // One Discover request covers genre, year, country, rating and text filters
+  // for the whole TMDB catalog, with TMDB providing the pagination metadata.
+  private discoverParams(
+    category: CatalogCategory,
+    filters: CatalogFilters,
+    page: number,
+    query?: string,
+  ): Record<string, string> {
+    const mediaType = mediaTypeForCategory(category);
+    const params: Record<string, string> = {
+      page: String(normalizePage(page)),
+      sort_by: 'popularity.desc',
+      include_adult: 'false',
+    };
 
-    if (category === 'animation') {
-      params.with_genres = String(ANIMATION_GENRE_ID);
-      params.sort_by = 'popularity.desc';
+    const genreIds = new Set<number>();
+    if (category === 'animation') genreIds.add(ANIMATION_GENRE_ID);
+    if (filters.genreId !== undefined) genreIds.add(filters.genreId);
+    if (genreIds.size > 0) params.with_genres = [...genreIds].join(',');
+
+    const releaseDateField = mediaType === 'tv' ? 'first_air_date' : 'primary_release_date';
+    if (filters.yearFrom !== undefined) {
+      params[`${releaseDateField}.gte`] = `${filters.yearFrom}-01-01`;
     }
+    if (filters.yearTo !== undefined) {
+      params[`${releaseDateField}.lte`] = `${filters.yearTo}-12-31`;
+    }
+    if (filters.country !== undefined) params.with_origin_country = filters.country;
+    if (filters.minRating !== undefined && filters.minRating > 0) {
+      params['vote_average.gte'] = String(filters.minRating);
+    }
+    if (filters.maxRating !== undefined && filters.maxRating < 10) {
+      params['vote_average.lte'] = String(filters.maxRating);
+    }
+    if (query !== undefined) params.with_text_query = query;
 
-    const path =
-      category === 'animation'
-        ? 'discover/movie'
-        : mediaType === 'tv'
-          ? 'tv/popular'
-          : 'movie/popular';
-    const payload = await this.request(path, params);
+    return params;
+  }
+
+  async listMovies(
+    page = 1,
+    category: CatalogCategory = 'movies',
+    filters: CatalogFilters = {},
+  ): Promise<MoviePage> {
+    const mediaType = mediaTypeForCategory(category);
+    const params = this.discoverParams(category, filters, page);
+    const payload = await this.request(`discover/${mediaType}`, params);
 
     const genreNames = await this.loadGenreNames(mediaType);
     return this.enrichPage(mapMoviePage(payload, this.imageBaseUrl, mediaType, genreNames), mediaType);
   }
 
-  async searchMovies(query: string, page = 1, category: CatalogCategory = 'movies'): Promise<MoviePage> {
+  async searchMovies(
+    query: string,
+    page = 1,
+    category: CatalogCategory = 'movies',
+    filters: CatalogFilters = {},
+  ): Promise<MoviePage> {
     const trimmedQuery = query.trim();
     if (trimmedQuery === '') return { movies: [], page: 1, totalPages: 0 };
 
-    const mediaType: MediaType = category === 'series' ? 'tv' : 'movie';
-    const payload = await this.request(`search/${mediaType}`, {
-      query: trimmedQuery,
-      page: String(normalizePage(page)),
-      include_adult: 'false',
-    });
-
+    const mediaType = mediaTypeForCategory(category);
     const genreNames = await this.loadGenreNames(mediaType);
-    const result = mapMoviePage(payload, this.imageBaseUrl, mediaType, genreNames);
 
-    // TMDB search has no genre filter, so an Animation search is narrowed to
-    // results TMDB itself tagged as Animation.
-    if (category !== 'animation') return this.enrichPage(result, mediaType);
+    // A plain title search keeps TMDB's relevance ranking. Discover is used as
+    // soon as any filter is active. Animation is itself a genre filter, so its
+    // search always goes through Discover instead of post-filtering one search
+    // page in memory.
+    if (!hasCatalogFilters(filters) && category !== 'animation') {
+      const payload = await this.request(`search/${mediaType}`, {
+        query: trimmedQuery,
+        page: String(normalizePage(page)),
+        include_adult: 'false',
+      });
+      return this.enrichPage(
+        mapMoviePage(payload, this.imageBaseUrl, mediaType, genreNames),
+        mediaType,
+      );
+    }
 
-    const animated = result.movies.filter((movie) => movie.genres?.includes('Animation'));
-    return this.enrichPage({ ...result, movies: animated }, mediaType);
+    const payload = await this.request(
+      `discover/${mediaType}`,
+      this.discoverParams(category, filters, page, trimmedQuery),
+    );
+    return this.enrichPage(mapMoviePage(payload, this.imageBaseUrl, mediaType, genreNames), mediaType);
   }
 
   async getMovieById(id: number, mediaType: MediaType = 'movie'): Promise<Movie | null> {
@@ -482,65 +544,41 @@ export class TmdbMovieRepository implements MovieRepository {
     return videos === undefined ? movie : { ...movie, videos };
   }
 
-  async listReleaseYears(): Promise<number[]> {
-    const now = Date.now();
-    if (this.releaseYears !== null && now < this.releaseYearsExpiresAt) {
-      return this.releaseYears;
-    }
-    if (this.pendingReleaseYears !== null) return this.pendingReleaseYears;
-
-    // TMDB has no endpoint that lists release years. A small sample of the
-    // popular catalog provides the actual years for the filter; it is cached.
-    const pending = Promise.all(
-      Array.from({ length: RELEASE_YEAR_PAGES }, (_, index) =>
-        this.request('movie/popular', { page: String(index + 1) }),
-      ),
-    )
-      .then((payloads) => {
-        const years = new Set<number>();
-
-        for (const payload of payloads) {
-          if (!isRecord(payload) || !Array.isArray(payload.results)) continue;
-
-          for (const item of payload.results) {
-            if (!isRecord(item)) continue;
-            const year = parseReleaseYear(item.release_date);
-            if (year !== null) years.add(year);
-          }
-        }
-
-        const sorted = [...years].sort((left, right) => right - left);
-        this.releaseYears = sorted;
-        this.releaseYearsExpiresAt = Date.now() + RELEASE_YEARS_TTL_MS;
-        return sorted;
-      })
-      .finally(() => {
-        this.pendingReleaseYears = null;
-      });
-
-    this.pendingReleaseYears = pending;
-    return pending;
+  async listGenres(category: CatalogCategory): Promise<GenreOption[]> {
+    const mediaType = mediaTypeForCategory(category);
+    const names = await this.loadGenreNames(mediaType, true);
+    return [...names.entries()]
+      .map(([id, name]) => ({ id, name }))
+      .sort((left, right) => left.name.localeCompare(right.name));
   }
 
-  async listProductionCountries(): Promise<string[]> {
+  async listReleaseYears(_category: CatalogCategory = 'movies'): Promise<number[]> {
+    // The range is generated, not sampled from pages, so it stays available
+    // when a search or filter combination returns no results.
+    const years: number[] = [];
+    for (let year = MAX_CATALOG_YEAR; year >= MIN_CATALOG_YEAR; year -= 1) years.push(year);
+    return years;
+  }
+
+  async listCountries(): Promise<CountryOption[]> {
     const now = Date.now();
-    if (this.productionCountries !== null && now < this.productionCountriesExpiresAt) {
-      return this.productionCountries;
+    if (this.countryOptions !== null && now < this.countryOptionsExpiresAt) {
+      return this.countryOptions;
     }
-    if (this.pendingProductionCountries !== null) return this.pendingProductionCountries;
+    if (this.pendingCountryOptions !== null) return this.pendingCountryOptions;
 
     const pending = this.request('configuration/countries', {})
       .then((payload) => {
-        const countries = mapCountryList(payload);
-        this.productionCountries = countries;
-        this.productionCountriesExpiresAt = Date.now() + COUNTRY_LIST_TTL_MS;
+        const countries = mapCountryOptions(payload);
+        this.countryOptions = countries;
+        this.countryOptionsExpiresAt = Date.now() + COUNTRY_LIST_TTL_MS;
         return countries;
       })
       .finally(() => {
-        this.pendingProductionCountries = null;
+        this.pendingCountryOptions = null;
       });
 
-    this.pendingProductionCountries = pending;
+    this.pendingCountryOptions = pending;
     return pending;
   }
 
@@ -576,7 +614,10 @@ export class TmdbMovieRepository implements MovieRepository {
     return { ...page, movies };
   }
 
-  private async loadGenreNames(mediaType: MediaType = 'movie'): Promise<Map<number, string>> {
+  private async loadGenreNames(
+    mediaType: MediaType = 'movie',
+    failOnError = false,
+  ): Promise<Map<number, string>> {
     const now = Date.now();
     const cached = this.genreNames.get(mediaType);
     if (cached !== undefined && now < (this.genreNamesExpiresAt.get(mediaType) ?? 0)) return cached;
@@ -591,8 +632,15 @@ export class TmdbMovieRepository implements MovieRepository {
         this.genreNamesExpiresAt.set(mediaType, Date.now() + GENRE_LIST_TTL_MS);
         return genres;
       })
-      // Genre names are a nice-to-have; a failure must not break lists.
-      .catch(() => new Map<number, string>())
+      // Genre names are a nice-to-have for lists, but the metadata endpoint
+      // must report an upstream failure instead of pretending it has no genres.
+      .catch((error: unknown) => {
+        if (failOnError) {
+          if (error instanceof Error) throw error;
+          throw new TmdbApiError('Could not load TMDB genres.');
+        }
+        return new Map<number, string>();
+      })
       .finally(() => {
         this.pendingGenreNames.delete(mediaType);
       });

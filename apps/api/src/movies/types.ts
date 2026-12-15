@@ -2,6 +2,28 @@ export type MediaType = 'movie' | 'tv';
 
 export type CatalogCategory = 'movies' | 'animation' | 'series';
 
+export interface GenreOption {
+  id: number;
+  name: string;
+}
+
+export interface CountryOption {
+  // ISO 3166-1 alpha-2 code, used by TMDB's with_origin_country filter.
+  code: string;
+  name: string;
+}
+
+// Server-side catalog filters. Every field is applied through TMDB Discover,
+// never to the already loaded page.
+export interface CatalogFilters {
+  genreId?: number;
+  yearFrom?: number;
+  yearTo?: number;
+  country?: string;
+  minRating?: number;
+  maxRating?: number;
+}
+
 export interface MovieVideo {
   id: string;
   key: string;

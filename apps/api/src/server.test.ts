@@ -66,7 +66,7 @@ describe('GET /api/movies', () => {
       page: 1,
       totalPages: 3,
     });
-    expect(spy).toHaveBeenCalledWith(undefined, 1);
+    expect(spy).toHaveBeenCalledWith(undefined, 1, 'movies', {});
   });
 
   it('passes the requested page to the service', async () => {
@@ -76,7 +76,7 @@ describe('GET /api/movies', () => {
 
     expect(response.status).toBe(200);
     expect(response.body.page).toBe(2);
-    expect(spy).toHaveBeenCalledWith(undefined, 2);
+    expect(spy).toHaveBeenCalledWith(undefined, 2, 'movies', {});
   });
 
   it.each(['0', '-1', 'abc', '1.5', '501'])(
@@ -110,7 +110,7 @@ describe('GET /api/movies', () => {
 
       expect(response.status).toBe(200);
       expect(response.body).toEqual({ movies: [sampleMovie], page: 1, totalPages: 3 });
-      expect(spy).toHaveBeenCalledWith(undefined, 1, category);
+      expect(spy).toHaveBeenCalledWith(undefined, 1, category, {});
     },
   );
 
@@ -122,7 +122,7 @@ describe('GET /api/movies', () => {
       .query({ search: 'Matrix', page: '2', category: 'animation' });
 
     expect(response.status).toBe(200);
-    expect(spy).toHaveBeenCalledWith('Matrix', 2, 'animation');
+    expect(spy).toHaveBeenCalledWith('Matrix', 2, 'animation', {});
   });
 
   it('keeps the default movie call signature for an explicit movies category', async () => {
@@ -131,7 +131,7 @@ describe('GET /api/movies', () => {
     const response = await request(app).get('/api/movies').query({ category: 'movies' });
 
     expect(response.status).toBe(200);
-    expect(spy).toHaveBeenCalledWith(undefined, 1);
+    expect(spy).toHaveBeenCalledWith(undefined, 1, 'movies', {});
   });
 
   it.each(['documentary', 'ANIMATION', ''])(
@@ -153,6 +153,71 @@ describe('GET /api/movies', () => {
     const response = await request(app).get('/api/movies?category=movies&category=series');
 
     expect(response.status).toBe(400);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('passes every catalog filter to the service', async () => {
+    const spy = vi.spyOn(movieService, 'listMovies').mockResolvedValueOnce(moviePage());
+
+    const response = await request(app).get('/api/movies').query({
+      search: 'Matrix',
+      category: 'series',
+      genre: '18',
+      yearFrom: '1990',
+      yearTo: '2020',
+      country: 'jp',
+      minRating: '7.5',
+      maxRating: '9',
+      page: '2',
+    });
+
+    expect(response.status).toBe(200);
+    expect(spy).toHaveBeenCalledWith('Matrix', 2, 'series', {
+      genreId: 18,
+      yearFrom: 1990,
+      yearTo: 2020,
+      country: 'JP',
+      minRating: 7.5,
+      maxRating: 9,
+    });
+  });
+
+  it('treats the default rating range as no rating filter', async () => {
+    const spy = vi.spyOn(movieService, 'listMovies').mockResolvedValueOnce(moviePage());
+
+    const response = await request(app)
+      .get('/api/movies?search=matrix&minRating=0&maxRating=10');
+
+    expect(response.status).toBe(200);
+    expect(spy).toHaveBeenCalledWith('matrix', 1, 'movies', {});
+  });
+
+  it.each([
+    ['genre', 'abc'],
+    ['genre', '0'],
+    ['yearFrom', '1700'],
+    ['yearTo', '2200'],
+    ['country', 'USA'],
+    ['minRating', '11'],
+    ['maxRating', '-1'],
+  ])('rejects the invalid %s=%s with a 400 error', async (name, value) => {
+    const spy = vi.spyOn(movieService, 'listMovies').mockResolvedValue(moviePage());
+
+    const response = await request(app).get('/api/movies').query({ [name]: value });
+
+    expect(response.status).toBe(400);
+    expect(response.body).toEqual({ error: expect.any(String) });
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('rejects reversed year and rating ranges', async () => {
+    const spy = vi.spyOn(movieService, 'listMovies').mockResolvedValue(moviePage());
+
+    const years = await request(app).get('/api/movies?yearFrom=2020&yearTo=1990');
+    const ratings = await request(app).get('/api/movies?minRating=8&maxRating=5');
+
+    expect(years.status).toBe(400);
+    expect(ratings.status).toBe(400);
     expect(spy).not.toHaveBeenCalled();
   });
 
@@ -198,7 +263,7 @@ describe('GET /api/movies?search=', () => {
 
     expect(response.status).toBe(200);
     expect(response.body.movies).toEqual([sampleMovie]);
-    expect(spy).toHaveBeenCalledWith('GODFATHER', 1);
+    expect(spy).toHaveBeenCalledWith('GODFATHER', 1, 'movies', {});
   });
 
   it('returns an empty movie list when nothing matches', async () => {
@@ -216,7 +281,7 @@ describe('GET /api/movies?search=', () => {
     const response = await request(app).get('/api/movies').query({ search: '   ' });
 
     expect(response.status).toBe(200);
-    expect(spy).toHaveBeenCalledWith('   ', 1);
+    expect(spy).toHaveBeenCalledWith('   ', 1, 'movies', {});
   });
 
   it('rejects a repeated search parameter with a 400 error', async () => {
@@ -241,16 +306,60 @@ describe('GET /api/movies?search=', () => {
   });
 });
 
-describe('GET /api/movies/years', () => {
-  it('responds with the release years from the catalog', async () => {
-    const spy = vi.spyOn(movieService, 'listReleaseYears').mockResolvedValueOnce([2024, 1999]);
+describe('GET /api/movies/genres', () => {
+  it('responds with genres for the requested category', async () => {
+    const spy = vi.spyOn(movieService, 'listGenres').mockResolvedValueOnce([
+      { id: 18, name: 'Drama' },
+    ]);
 
-    const response = await request(app).get('/api/movies/years');
+    const response = await request(app).get('/api/movies/genres?category=series');
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({ genres: [{ id: 18, name: 'Drama' }] });
+    expect(spy).toHaveBeenCalledWith('series');
+  });
+
+  it('defaults to movies and reports provider errors', async () => {
+    const spy = vi
+      .spyOn(movieService, 'listGenres')
+      .mockRejectedValueOnce(new TmdbApiError('TMDB request failed with status 500.'));
+
+    const response = await request(app).get('/api/movies/genres');
+
+    expect(response.status).toBe(502);
+    expect(spy).toHaveBeenCalledWith('movies');
+  });
+
+  it('rejects an invalid category', async () => {
+    const spy = vi.spyOn(movieService, 'listGenres');
+
+    const response = await request(app).get('/api/movies/genres?category=documentary');
+
+    expect(response.status).toBe(400);
+    expect(spy).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /api/movies/years', () => {
+  it('responds with the release-year range for the requested category', async () => {
+    const spy = vi
+      .spyOn(movieService, 'listReleaseYears')
+      .mockResolvedValueOnce([2024, 1999]);
+
+    const response = await request(app).get('/api/movies/years?category=animation');
 
     expect(response.status).toBe(200);
     expect(response.headers['content-type']).toMatch(/application\/json/);
     expect(response.body).toEqual({ years: [2024, 1999] });
-    expect(spy).toHaveBeenCalledOnce();
+    expect(spy).toHaveBeenCalledWith('animation');
+  });
+
+  it('defaults to movies', async () => {
+    const spy = vi.spyOn(movieService, 'listReleaseYears').mockResolvedValueOnce([2024]);
+
+    await request(app).get('/api/movies/years');
+
+    expect(spy).toHaveBeenCalledWith('movies');
   });
 
   it('responds with 502 when the movie provider fails', async () => {
@@ -275,21 +384,24 @@ describe('GET /api/movies/years', () => {
 });
 
 describe('GET /api/movies/countries', () => {
-  it('responds with the production countries from the provider', async () => {
-    const spy = vi
-      .spyOn(movieService, 'listProductionCountries')
-      .mockResolvedValueOnce(['Japan', 'United States of America']);
+  const countryOptions = [
+    { code: 'JP', name: 'Japan' },
+    { code: 'US', name: 'United States of America' },
+  ];
+
+  it('responds with countries and their ISO codes', async () => {
+    const spy = vi.spyOn(movieService, 'listCountries').mockResolvedValueOnce(countryOptions);
 
     const response = await request(app).get('/api/movies/countries');
 
     expect(response.status).toBe(200);
     expect(response.headers['content-type']).toMatch(/application\/json/);
-    expect(response.body).toEqual({ countries: ['Japan', 'United States of America'] });
+    expect(response.body).toEqual({ countries: countryOptions });
     expect(spy).toHaveBeenCalledOnce();
   });
 
   it('responds with 503 when the movie provider is not configured', async () => {
-    vi.spyOn(movieService, 'listProductionCountries').mockRejectedValueOnce(
+    vi.spyOn(movieService, 'listCountries').mockRejectedValueOnce(
       new TmdbConfigurationError(),
     );
 
@@ -300,7 +412,7 @@ describe('GET /api/movies/countries', () => {
   });
 
   it('responds with 502 when the movie provider fails', async () => {
-    vi.spyOn(movieService, 'listProductionCountries').mockRejectedValueOnce(
+    vi.spyOn(movieService, 'listCountries').mockRejectedValueOnce(
       new TmdbApiError('TMDB request failed with status 500.'),
     );
 
@@ -311,7 +423,7 @@ describe('GET /api/movies/countries', () => {
   });
 
   it('responds with 500 for unexpected errors', async () => {
-    vi.spyOn(movieService, 'listProductionCountries').mockRejectedValueOnce(new Error('boom'));
+    vi.spyOn(movieService, 'listCountries').mockRejectedValueOnce(new Error('boom'));
 
     const response = await request(app).get('/api/movies/countries');
 

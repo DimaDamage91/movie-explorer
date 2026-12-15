@@ -1,7 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 import { MovieService } from './movieService.ts';
 import type { MovieRepository } from './movieRepository.ts';
-import type { CatalogCategory, MediaType, Movie, MoviePage } from './types.ts';
+import type {
+  CatalogCategory,
+  CatalogFilters,
+  CountryOption,
+  GenreOption,
+  MediaType,
+  Movie,
+  MoviePage,
+} from './types.ts';
 
 const movie: Movie = {
   id: 1,
@@ -13,32 +21,49 @@ const movie: Movie = {
   rating: 7.5,
 };
 
+const genres: GenreOption[] = [
+  { id: 28, name: 'Action' },
+  { id: 18, name: 'Drama' },
+];
+const countries: CountryOption[] = [
+  { code: 'JP', name: 'Japan' },
+  { code: 'US', name: 'United States of America' },
+];
+
 function pageResult(page = 1, movies: Movie[] = [movie]): MoviePage {
   return { movies, page, totalPages: 3 };
 }
 
 function createRepository() {
   const listMovies = vi.fn<
-    (page?: number, category?: CatalogCategory) => Promise<MoviePage>
+    (page?: number, category?: CatalogCategory, filters?: CatalogFilters) => Promise<MoviePage>
   >(async () => pageResult());
   const searchMovies = vi.fn<
-    (query: string, page?: number, category?: CatalogCategory) => Promise<MoviePage>
+    (
+      query: string,
+      page?: number,
+      category?: CatalogCategory,
+      filters?: CatalogFilters,
+    ) => Promise<MoviePage>
   >(async () => pageResult());
   const getMovieById = vi.fn<
     (id: number, mediaType?: MediaType) => Promise<Movie | null>
   >(async () => movie);
-  const listReleaseYears = vi.fn<() => Promise<number[]>>(async () => [2024, 2020]);
-  const listProductionCountries = vi.fn<() => Promise<string[]>>(async () => [
-    'Japan',
-    'United States of America',
-  ]);
+  const listGenres = vi.fn<(category: CatalogCategory) => Promise<GenreOption[]>>(
+    async () => genres,
+  );
+  const listReleaseYears = vi.fn<(category: CatalogCategory) => Promise<number[]>>(
+    async () => [2024, 2020],
+  );
+  const listCountries = vi.fn<() => Promise<CountryOption[]>>(async () => countries);
 
   const repository: MovieRepository = {
     listMovies,
     searchMovies,
     getMovieById,
+    listGenres,
     listReleaseYears,
-    listProductionCountries,
+    listCountries,
   };
 
   return {
@@ -46,8 +71,9 @@ function createRepository() {
     listMovies,
     searchMovies,
     getMovieById,
+    listGenres,
     listReleaseYears,
-    listProductionCountries,
+    listCountries,
   };
 }
 
@@ -57,7 +83,7 @@ describe('MovieService', () => {
     const service = new MovieService(repository);
 
     await expect(service.listMovies()).resolves.toEqual(pageResult());
-    expect(listMovies).toHaveBeenCalledWith(1, 'movies');
+    expect(listMovies).toHaveBeenCalledWith(1, 'movies', {});
   });
 
   it('passes the requested page to the repository', async () => {
@@ -66,7 +92,7 @@ describe('MovieService', () => {
 
     await service.listMovies(undefined, 4);
 
-    expect(listMovies).toHaveBeenCalledWith(4, 'movies');
+    expect(listMovies).toHaveBeenCalledWith(4, 'movies', {});
   });
 
   it('uses the repository search for a trimmed, non-empty query', async () => {
@@ -74,7 +100,7 @@ describe('MovieService', () => {
     const service = new MovieService(repository);
 
     await expect(service.listMovies('  MATRIX ', 2)).resolves.toEqual(pageResult());
-    expect(searchMovies).toHaveBeenCalledWith('MATRIX', 2, 'movies');
+    expect(searchMovies).toHaveBeenCalledWith('MATRIX', 2, 'movies', {});
   });
 
   it('treats a blank search term as no search', async () => {
@@ -83,7 +109,7 @@ describe('MovieService', () => {
 
     await service.listMovies('   ', 2);
 
-    expect(listMovies).toHaveBeenCalledWith(2, 'movies');
+    expect(listMovies).toHaveBeenCalledWith(2, 'movies', {});
     expect(searchMovies).not.toHaveBeenCalled();
   });
 
@@ -93,18 +119,26 @@ describe('MovieService', () => {
 
     await service.listMovies(undefined, 0);
 
-    expect(listMovies).toHaveBeenCalledWith(1, 'movies');
+    expect(listMovies).toHaveBeenCalledWith(1, 'movies', {});
   });
 
-  it('passes the selected category through to the repository', async () => {
+  it('passes the selected category and filters through to the repository', async () => {
     const { repository, listMovies, searchMovies } = createRepository();
     const service = new MovieService(repository);
+    const filters: CatalogFilters = {
+      genreId: 16,
+      yearFrom: 1990,
+      yearTo: 2020,
+      country: 'JP',
+      minRating: 7,
+      maxRating: 9,
+    };
 
-    await service.listMovies(undefined, 2, 'series');
-    await service.listMovies('Matrix', 3, 'animation');
+    await service.listMovies(undefined, 2, 'series', filters);
+    await service.listMovies('Matrix', 3, 'animation', filters);
 
-    expect(listMovies).toHaveBeenCalledWith(2, 'series');
-    expect(searchMovies).toHaveBeenCalledWith('Matrix', 3, 'animation');
+    expect(listMovies).toHaveBeenCalledWith(2, 'series', filters);
+    expect(searchMovies).toHaveBeenCalledWith('Matrix', 3, 'animation', filters);
   });
 });
 
@@ -144,41 +178,40 @@ describe('MovieService getMovieById', () => {
   });
 });
 
-describe('MovieService listReleaseYears', () => {
-  it('returns the release years from the repository', async () => {
+describe('MovieService catalog metadata', () => {
+  it('returns genres for the selected category', async () => {
+    const { repository, listGenres } = createRepository();
+    const service = new MovieService(repository);
+
+    await expect(service.listGenres('series')).resolves.toEqual(genres);
+    expect(listGenres).toHaveBeenCalledWith('series');
+  });
+
+  it('returns the release-year range for the selected category', async () => {
     const { repository, listReleaseYears } = createRepository();
     const service = new MovieService(repository);
 
-    await expect(service.listReleaseYears()).resolves.toEqual([2024, 2020]);
-    expect(listReleaseYears).toHaveBeenCalledOnce();
+    await expect(service.listReleaseYears('animation')).resolves.toEqual([2024, 2020]);
+    expect(listReleaseYears).toHaveBeenCalledWith('animation');
   });
 
-  it('propagates repository errors', async () => {
-    const { repository, listReleaseYears } = createRepository();
-    listReleaseYears.mockRejectedValueOnce(new Error('TMDB down'));
+  it('returns countries with their ISO codes', async () => {
+    const { repository, listCountries } = createRepository();
     const service = new MovieService(repository);
 
-    await expect(service.listReleaseYears()).rejects.toThrow('TMDB down');
-  });
-});
-
-describe('MovieService listProductionCountries', () => {
-  it('returns the production countries from the repository', async () => {
-    const { repository, listProductionCountries } = createRepository();
-    const service = new MovieService(repository);
-
-    await expect(service.listProductionCountries()).resolves.toEqual([
-      'Japan',
-      'United States of America',
-    ]);
-    expect(listProductionCountries).toHaveBeenCalledOnce();
+    await expect(service.listCountries()).resolves.toEqual(countries);
+    expect(listCountries).toHaveBeenCalledOnce();
   });
 
-  it('propagates repository errors', async () => {
-    const { repository, listProductionCountries } = createRepository();
-    listProductionCountries.mockRejectedValueOnce(new Error('TMDB down'));
+  it('propagates metadata errors', async () => {
+    const { repository, listGenres, listReleaseYears, listCountries } = createRepository();
+    listGenres.mockRejectedValueOnce(new Error('genres down'));
+    listReleaseYears.mockRejectedValueOnce(new Error('years down'));
+    listCountries.mockRejectedValueOnce(new Error('countries down'));
     const service = new MovieService(repository);
 
-    await expect(service.listProductionCountries()).rejects.toThrow('TMDB down');
+    await expect(service.listGenres('movies')).rejects.toThrow('genres down');
+    await expect(service.listReleaseYears('movies')).rejects.toThrow('years down');
+    await expect(service.listCountries()).rejects.toThrow('countries down');
   });
 });

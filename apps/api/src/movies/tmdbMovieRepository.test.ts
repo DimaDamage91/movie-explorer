@@ -138,7 +138,7 @@ describe('TmdbMovieRepository popular movies', () => {
   it('maps list responses and enriches them with genre names and runtime', async () => {
     const fetchMock = createFetchMock((url) => {
       if (url.pathname === '/3/genre/movie/list') return jsonResponse({ genres: genreList });
-      if (url.pathname === '/3/movie/popular') return jsonResponse(popularPayload);
+      if (url.pathname === '/3/discover/movie') return jsonResponse(popularPayload);
       if (url.pathname === '/3/movie/278') {
         return jsonResponse({
           id: 278,
@@ -205,7 +205,7 @@ describe('TmdbMovieRepository popular movies', () => {
     const [input] = fetchMock.mock.calls[0];
     const url = new URL(String(input));
     expect(url.origin).toBe('https://api.themoviedb.org');
-    expect(url.pathname).toBe('/3/movie/popular');
+    expect(url.pathname).toBe('/3/discover/movie');
     expect(url.searchParams.get('page')).toBe('2');
     expect(url.searchParams.get('language')).toBe('en-US');
     expect(url.searchParams.get('api_key')).toBe('test-key');
@@ -219,7 +219,7 @@ describe('TmdbMovieRepository popular movies', () => {
   it('caches genre names and movie details across requests', async () => {
     const fetchMock = createFetchMock((url) => {
       if (url.pathname === '/3/genre/movie/list') return jsonResponse({ genres: genreList });
-      if (url.pathname === '/3/movie/popular') return jsonResponse(popularPayload);
+      if (url.pathname === '/3/discover/movie') return jsonResponse(popularPayload);
       if (url.pathname === '/3/movie/278') {
         return jsonResponse({ id: 278, title: 'The Shawshank Redemption', runtime: 142 });
       }
@@ -251,7 +251,7 @@ describe('TmdbMovieRepository popular movies', () => {
   it('still returns the list when the genre list or a movie details request fails', async () => {
     const fetchMock = createFetchMock((url) => {
       if (url.pathname === '/3/genre/movie/list') return jsonResponse({ error: 'boom' }, 500);
-      if (url.pathname === '/3/movie/popular') {
+      if (url.pathname === '/3/discover/movie') {
         return jsonResponse({
           page: 1,
           total_pages: 1,
@@ -296,7 +296,7 @@ describe('TmdbMovieRepository popular movies', () => {
   it('supports a custom API and image base URL', async () => {
     const fetchMock = createFetchMock((url) => {
       if (url.pathname === '/3/genre/movie/list') return jsonResponse({ genres: genreList });
-      if (url.pathname === '/3/movie/popular') {
+      if (url.pathname === '/3/discover/movie') {
         return jsonResponse({
           page: 2,
           total_pages: 2,
@@ -330,7 +330,7 @@ describe('TmdbMovieRepository popular movies', () => {
 
     const [input] = fetchMock.mock.calls[0];
     const url = new URL(String(input));
-    expect(url.pathname).toBe('/3/movie/popular');
+    expect(url.pathname).toBe('/3/discover/movie');
     expect(result.movies[0]?.posterUrl).toBe('http://127.0.0.1:3999/images/w500/fixture.jpg');
     expect(result.movies[0]?.backdropUrl).toBeNull();
     expect(result.movies[0]?.rating).toBe(7.3);
@@ -430,9 +430,9 @@ describe('TmdbMovieRepository catalog categories', () => {
     expect(discoverCall?.searchParams.get('page')).toBe('2');
   });
 
-  it('lists series from /tv/popular and maps TV fields with a media type', async () => {
+  it('lists series from Discover TV and maps TV fields with a media type', async () => {
     const fetchMock = createFetchMock((url) => {
-      if (url.pathname === '/3/tv/popular') return jsonResponse(tvPopularPayload);
+      if (url.pathname === '/3/discover/tv') return jsonResponse(tvPopularPayload);
       if (url.pathname === '/3/genre/tv/list') return jsonResponse(tvGenreListBody);
       if (url.pathname === '/3/tv/1396') {
         return jsonResponse({
@@ -502,72 +502,59 @@ describe('TmdbMovieRepository catalog categories', () => {
     const requestedPaths = fetchMock.mock.calls.map(
       ([input]) => new URL(String(input)).pathname,
     );
-    expect(requestedPaths).toContain('/3/tv/popular');
+    expect(requestedPaths).toContain('/3/discover/tv');
     expect(requestedPaths).toContain('/3/genre/tv/list');
-    expect(requestedPaths).not.toContain('/3/movie/popular');
+    expect(requestedPaths).not.toContain('/3/discover/movie');
   });
 });
 
-describe('TmdbMovieRepository release years', () => {
-  it('collects the actual years from the popular catalog, newest first, and caches them', async () => {
+describe('TmdbMovieRepository catalog metadata', () => {
+  it('returns genre options from the TMDB genre list for each media type and caches them', async () => {
     const fetchMock = createFetchMock((url) => {
-      if (url.pathname !== '/3/movie/popular') {
-        return jsonResponse({ status_message: 'Not found' }, 404);
-      }
-
-      const page = Number(url.searchParams.get('page'));
-      return jsonResponse({
-        page,
-        total_pages: 5,
-        results: [
-          {
-            id: page,
-            title: `Fixture Movie ${page}`,
-            release_date: page === 1 ? '2019-05-01' : '1980-01-01',
-          },
-          { id: 100 + page, title: 'Movie without a date' },
-        ].filter((movie) => !(page === 2 && movie.id === 102)),
-      });
+      if (url.pathname === '/3/genre/movie/list') return jsonResponse(animationGenreListBody);
+      if (url.pathname === '/3/genre/tv/list') return jsonResponse(tvGenreListBody);
+      return jsonResponse({ status_message: 'Not found' }, 404);
     });
     const repository = new TmdbMovieRepository({ apiKey: 'test-key', fetch: fetchMock });
 
-    await expect(repository.listReleaseYears()).resolves.toEqual([2019, 1980]);
+    await expect(repository.listGenres('movies')).resolves.toEqual([
+      { id: 16, name: 'Animation' },
+      { id: 18, name: 'Drama' },
+      { id: 14, name: 'Fantasy' },
+    ]);
+    await expect(repository.listGenres('animation')).resolves.toEqual([
+      { id: 16, name: 'Animation' },
+      { id: 18, name: 'Drama' },
+      { id: 14, name: 'Fantasy' },
+    ]);
+    await expect(repository.listGenres('series')).resolves.toEqual([
+      { id: 80, name: 'Crime' },
+      { id: 18, name: 'Drama' },
+      { id: 878, name: 'Science Fiction' },
+    ]);
 
-    const requestedPages = fetchMock.mock.calls.map(([input]) =>
-      new URL(String(input)).searchParams.get('page'),
-    );
-    expect(requestedPages).toEqual(['1', '2', '3', '4', '5']);
-
-    const callsAfterFirstLookup = fetchMock.mock.calls.length;
-    await repository.listReleaseYears();
-    expect(fetchMock.mock.calls.length).toBe(callsAfterFirstLookup);
+    // Movie and animation share one cached list; TV has its own list.
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
-  it('deduplicates years and ignores invalid payloads', async () => {
-    const fetchMock = createFetchMock((url) => {
-      if (url.pathname !== '/3/movie/popular') return jsonResponse({ results: [] });
-
-      return jsonResponse({
-        page: Number(url.searchParams.get('page')),
-        total_pages: 5,
-        results: [
-          { id: 1, title: 'A', release_date: '2021-01-01' },
-          { id: 2, title: 'B', release_date: '2021-09-09' },
-          { id: 3, title: 'C', release_date: '1999-12-31' },
-          { id: 4, title: 'D', release_date: '' },
-          { id: 5, title: 'E' },
-          null,
-        ],
-      });
-    });
+  it('rejects with a TMDB error when a genre list cannot be loaded', async () => {
+    const fetchMock = createFetchMock(() => jsonResponse({ status_message: 'Down' }, 500));
     const repository = new TmdbMovieRepository({ apiKey: 'test-key', fetch: fetchMock });
 
-    await expect(repository.listReleaseYears()).resolves.toEqual([2021, 1999]);
+    await expect(repository.listGenres('movies')).rejects.toBeInstanceOf(TmdbApiError);
   });
-});
 
-describe('TmdbMovieRepository production countries', () => {
-  it('maps readable country names from the TMDB configuration and caches them', async () => {
+  it('returns a generated release-year range without sampling catalog pages', async () => {
+    const fetchMock = createFetchMock(() => jsonResponse({ status_message: 'Not found' }, 404));
+    const repository = new TmdbMovieRepository({ apiKey: 'test-key', fetch: fetchMock });
+
+    const expected = Array.from({ length: 301 }, (_, index) => 2100 - index);
+    await expect(repository.listReleaseYears('movies')).resolves.toEqual(expected);
+    await expect(repository.listReleaseYears('series')).resolves.toEqual(expected);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('maps country options with Discover codes from the TMDB configuration and caches them', async () => {
     const fetchMock = createFetchMock((url) => {
       if (url.pathname !== '/3/configuration/countries') {
         return jsonResponse({ status_message: 'Not found' }, 404);
@@ -584,15 +571,15 @@ describe('TmdbMovieRepository production countries', () => {
     });
     const repository = new TmdbMovieRepository({ apiKey: 'test-key', fetch: fetchMock });
 
-    await expect(repository.listProductionCountries()).resolves.toEqual([
-      'Japan',
-      'South Korea',
-      'United States of America',
-      'ZZ',
+    await expect(repository.listCountries()).resolves.toEqual([
+      { code: 'JP', name: 'Japan' },
+      { code: 'KR', name: 'South Korea' },
+      { code: 'US', name: 'United States of America' },
+      { code: 'ZZ', name: 'ZZ' },
     ]);
     expect(fetchMock).toHaveBeenCalledOnce();
 
-    await repository.listProductionCountries();
+    await repository.listCountries();
     expect(fetchMock).toHaveBeenCalledOnce();
   });
 
@@ -600,7 +587,94 @@ describe('TmdbMovieRepository production countries', () => {
     const fetchMock = createFetchMock(() => jsonResponse({ status_message: 'Down' }, 500));
     const repository = new TmdbMovieRepository({ apiKey: 'test-key', fetch: fetchMock });
 
-    await expect(repository.listProductionCountries()).rejects.toBeInstanceOf(TmdbApiError);
+    await expect(repository.listCountries()).rejects.toBeInstanceOf(TmdbApiError);
+  });
+});
+
+describe('TmdbMovieRepository Discover filters', () => {
+  it('applies every catalog filter through a single movie Discover request', async () => {
+    const fetchMock = createFetchMock((url) => {
+      if (url.pathname === '/3/genre/movie/list') return jsonResponse({ genres: genreList });
+      if (url.pathname === '/3/discover/movie') {
+        return jsonResponse({ page: 3, total_pages: 7, results: [] });
+      }
+      return jsonResponse({ status_message: 'Not found' }, 404);
+    });
+    const repository = new TmdbMovieRepository({ apiKey: 'test-key', fetch: fetchMock });
+
+    await repository.listMovies(3, 'animation', {
+      genreId: 18,
+      yearFrom: 1990,
+      yearTo: 2020,
+      country: 'JP',
+      minRating: 7.5,
+      maxRating: 9,
+    });
+
+    const discoverCall = fetchMock.mock.calls
+      .map(([input]) => new URL(String(input)))
+      .find((url) => url.pathname === '/3/discover/movie');
+    expect(discoverCall?.searchParams.get('with_genres')).toBe('16,18');
+    expect(discoverCall?.searchParams.get('primary_release_date.gte')).toBe('1990-01-01');
+    expect(discoverCall?.searchParams.get('primary_release_date.lte')).toBe('2020-12-31');
+    expect(discoverCall?.searchParams.get('with_origin_country')).toBe('JP');
+    expect(discoverCall?.searchParams.get('vote_average.gte')).toBe('7.5');
+    expect(discoverCall?.searchParams.get('vote_average.lte')).toBe('9');
+    expect(discoverCall?.searchParams.get('page')).toBe('3');
+    expect(discoverCall?.searchParams.get('sort_by')).toBe('popularity.desc');
+    expect(discoverCall?.searchParams.get('include_adult')).toBe('false');
+  });
+
+  it('uses TV date parameters for filtered series and ignores default rating bounds', async () => {
+    const fetchMock = createFetchMock((url) => {
+      if (url.pathname === '/3/genre/tv/list') return jsonResponse({ genres: [] });
+      if (url.pathname === '/3/discover/tv') {
+        return jsonResponse({ page: 1, total_pages: 2, results: [] });
+      }
+      return jsonResponse({ status_message: 'Not found' }, 404);
+    });
+    const repository = new TmdbMovieRepository({ apiKey: 'test-key', fetch: fetchMock });
+
+    await repository.listMovies(1, 'series', {
+      yearFrom: 2000,
+      yearTo: 2010,
+      country: 'US',
+      minRating: 0,
+      maxRating: 10,
+    });
+
+    const discoverCall = fetchMock.mock.calls
+      .map(([input]) => new URL(String(input)))
+      .find((url) => url.pathname === '/3/discover/tv');
+    expect(discoverCall?.searchParams.get('first_air_date.gte')).toBe('2000-01-01');
+    expect(discoverCall?.searchParams.get('first_air_date.lte')).toBe('2010-12-31');
+    expect(discoverCall?.searchParams.get('with_origin_country')).toBe('US');
+    expect(discoverCall?.searchParams.has('vote_average.gte')).toBe(false);
+    expect(discoverCall?.searchParams.has('vote_average.lte')).toBe(false);
+  });
+
+  it('combines search with filters in Discover so pagination covers the full catalog', async () => {
+    const fetchMock = createFetchMock((url) => {
+      if (url.pathname === '/3/genre/movie/list') return jsonResponse({ genres: [] });
+      if (url.pathname === '/3/discover/movie') {
+        return jsonResponse({ page: 2, total_pages: 6, results: [] });
+      }
+      return jsonResponse({ status_message: 'Not found' }, 404);
+    });
+    const repository = new TmdbMovieRepository({ apiKey: 'test-key', fetch: fetchMock });
+
+    await repository.searchMovies('Matrix', 2, 'movies', { genreId: 18 });
+
+    const requestedPaths = fetchMock.mock.calls.map(
+      ([input]) => new URL(String(input)).pathname,
+    );
+    expect(requestedPaths).toContain('/3/discover/movie');
+    expect(requestedPaths).not.toContain('/3/search/movie');
+    const discoverCall = fetchMock.mock.calls
+      .map(([input]) => new URL(String(input)))
+      .find((url) => url.pathname === '/3/discover/movie');
+    expect(discoverCall?.searchParams.get('with_text_query')).toBe('Matrix');
+    expect(discoverCall?.searchParams.get('with_genres')).toBe('18');
   });
 });
 
@@ -678,10 +752,10 @@ describe('TmdbMovieRepository search', () => {
 });
 
 describe('TmdbMovieRepository category search', () => {
-  it('filters animation search results that are not tagged as Animation', async () => {
+  it('searches Animation through Discover with genre 16 instead of post-filtering a search page', async () => {
     const fetchMock = createFetchMock((url) => {
       if (url.pathname === '/3/genre/movie/list') return jsonResponse(animationGenreListBody);
-      if (url.pathname === '/3/search/movie') {
+      if (url.pathname === '/3/discover/movie') {
         return jsonResponse({
           page: 3,
           total_pages: 6,
@@ -696,12 +770,6 @@ describe('TmdbMovieRepository category search', () => {
               vote_average: 8.5,
               popularity: 790,
               genre_ids: [16, 14],
-            },
-            {
-              id: 155,
-              title: 'The Dark Knight',
-              release_date: '2008-07-16',
-              genre_ids: [18, 80],
             },
           ],
         });
@@ -743,17 +811,17 @@ describe('TmdbMovieRepository category search', () => {
     const requestedPaths = fetchMock.mock.calls.map(
       ([input]) => new URL(String(input)).pathname,
     );
-    expect(requestedPaths).toContain('/3/search/movie');
+    expect(requestedPaths).toContain('/3/discover/movie');
+    expect(requestedPaths).not.toContain('/3/search/movie');
     expect(requestedPaths).not.toContain('/3/search/tv');
-    expect(requestedPaths).not.toContain('/3/movie/155');
 
-    const searchCall = fetchMock.mock.calls
+    const discoverCall = fetchMock.mock.calls
       .map(([input]) => new URL(String(input)))
-      .find((url) => url.pathname === '/3/search/movie');
-    expect(searchCall?.searchParams.get('query')).toBe('Spirited');
-    expect(searchCall?.searchParams.get('page')).toBe('3');
-    expect(searchCall?.searchParams.get('include_adult')).toBe('false');
-    expect(searchCall?.searchParams.has('with_genres')).toBe(false);
+      .find((url) => url.pathname === '/3/discover/movie');
+    expect(discoverCall?.searchParams.get('with_text_query')).toBe('Spirited');
+    expect(discoverCall?.searchParams.get('with_genres')).toBe('16');
+    expect(discoverCall?.searchParams.get('page')).toBe('3');
+    expect(discoverCall?.searchParams.get('include_adult')).toBe('false');
   });
 
   it('searches TV titles through /search/tv for the series category', async () => {

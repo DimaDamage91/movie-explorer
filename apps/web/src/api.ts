@@ -50,6 +50,33 @@ export interface MoviePage {
   totalPages: number;
 }
 
+export interface GenreOption {
+  id: number;
+  name: string;
+}
+
+export interface CountryOption {
+  // ISO 3166-1 alpha-2 code accepted by TMDB's with_origin_country filter.
+  code: string;
+  name: string;
+}
+
+// Filters sent to the backend, which applies them through TMDB Discover.
+export interface CatalogFilters {
+  genreId?: number;
+  yearFrom?: number;
+  yearTo?: number;
+  country?: string;
+  minRating?: number;
+  maxRating?: number;
+}
+
+export interface CatalogQuery extends CatalogFilters {
+  search?: string;
+  page?: number;
+  category?: CatalogCategory;
+}
+
 interface MovieListResponse {
   movies: Movie[];
   page?: number;
@@ -71,18 +98,22 @@ export async function fetchVersion(signal?: AbortSignal): Promise<VersionInfo> {
   return (await response.json()) as VersionInfo;
 }
 
-// Without a search term the default (popular) movie page is requested. With one,
-// the browser asks the backend for movies whose title matches it.
+// The backend owns filtering and pagination: every active filter is applied by
+// TMDB Discover before a page is returned to the browser.
 export async function fetchMovies(
-  search?: string,
-  page = 1,
+  query: CatalogQuery = {},
   signal?: AbortSignal,
-  category: CatalogCategory = 'movies',
 ): Promise<MoviePage> {
   const params: string[] = [];
-  if (search) params.push(`search=${encodeURIComponent(search)}`);
-  if (page > 1) params.push(`page=${page}`);
-  if (category !== 'movies') params.push(`category=${category}`);
+  if (query.search) params.push(`search=${encodeURIComponent(query.search)}`);
+  if (query.category && query.category !== 'movies') params.push(`category=${query.category}`);
+  if (query.genreId !== undefined) params.push(`genre=${query.genreId}`);
+  if (query.yearFrom !== undefined) params.push(`yearFrom=${query.yearFrom}`);
+  if (query.yearTo !== undefined) params.push(`yearTo=${query.yearTo}`);
+  if (query.country !== undefined) params.push(`country=${encodeURIComponent(query.country)}`);
+  if (query.minRating !== undefined) params.push(`minRating=${query.minRating}`);
+  if (query.maxRating !== undefined) params.push(`maxRating=${query.maxRating}`);
+  if (query.page !== undefined && query.page > 1) params.push(`page=${query.page}`);
 
   const url = params.length > 0 ? `/api/movies?${params.join('&')}` : '/api/movies';
   const response = await fetch(url, { signal });
@@ -115,9 +146,40 @@ export async function fetchMovieDetails(
   return data.movie;
 }
 
-// Every production country TMDB knows about, as readable names. The backend
-// caches the list, so the country filter is not limited to the current page.
-export async function fetchProductionCountries(signal?: AbortSignal): Promise<string[]> {
+// Genres come directly from TMDB's movie/TV genre list for the selected
+// content type, never from the movies on the current page.
+export async function fetchGenres(
+  category: CatalogCategory = 'movies',
+  signal?: AbortSignal,
+): Promise<GenreOption[]> {
+  const query = category === 'movies' ? '' : `?category=${category}`;
+  const response = await fetch(`/api/movies/genres${query}`, { signal });
+
+  if (!response.ok) {
+    throw new Error(`Request failed with status ${response.status}`);
+  }
+
+  const data = (await response.json()) as { genres?: unknown };
+  if (!Array.isArray(data.genres)) return [];
+
+  return data.genres.flatMap((genre): GenreOption[] => {
+    if (typeof genre !== 'object' || genre === null) return [];
+    const candidate = genre as { id?: unknown; name?: unknown };
+    if (
+      typeof candidate.id !== 'number' ||
+      !Number.isInteger(candidate.id) ||
+      typeof candidate.name !== 'string' ||
+      candidate.name.trim() === ''
+    ) {
+      return [];
+    }
+    return [{ id: candidate.id, name: candidate.name }];
+  });
+}
+
+// Every country TMDB knows about, with the ISO code Discover expects. The
+// backend caches the configuration response, so the list is page-independent.
+export async function fetchCountries(signal?: AbortSignal): Promise<CountryOption[]> {
   const response = await fetch('/api/movies/countries', { signal });
 
   if (!response.ok) {
@@ -127,15 +189,29 @@ export async function fetchProductionCountries(signal?: AbortSignal): Promise<st
   const data = (await response.json()) as { countries?: unknown };
   if (!Array.isArray(data.countries)) return [];
 
-  return data.countries.filter(
-    (country): country is string => typeof country === 'string' && country.trim() !== '',
-  );
+  return data.countries.flatMap((country): CountryOption[] => {
+    if (typeof country !== 'object' || country === null) return [];
+    const candidate = country as { code?: unknown; name?: unknown };
+    if (
+      typeof candidate.code !== 'string' ||
+      !/^[A-Za-z]{2}$/.test(candidate.code) ||
+      typeof candidate.name !== 'string' ||
+      candidate.name.trim() === ''
+    ) {
+      return [];
+    }
+    return [{ code: candidate.code.toUpperCase(), name: candidate.name }];
+  });
 }
 
-// Release years that occur in the catalog, newest first. The backend derives
-// them from TMDB and caches them, so the year filter is not limited to one page.
-export async function fetchReleaseYears(signal?: AbortSignal): Promise<number[]> {
-  const response = await fetch('/api/movies/years', { signal });
+// The full supported release-year range. It is metadata, not a sample of the
+// loaded catalog, so it stays available when results are empty.
+export async function fetchReleaseYears(
+  category: CatalogCategory = 'movies',
+  signal?: AbortSignal,
+): Promise<number[]> {
+  const query = category === 'movies' ? '' : `?category=${category}`;
+  const response = await fetch(`/api/movies/years${query}`, { signal });
 
   if (!response.ok) {
     throw new Error(`Request failed with status ${response.status}`);
