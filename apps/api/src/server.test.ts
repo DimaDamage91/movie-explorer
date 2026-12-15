@@ -18,6 +18,14 @@ const sampleMovie: Movie = {
   rating: 8.5,
 };
 
+const sampleTvMovie: Movie = {
+  ...sampleMovie,
+  id: 1396,
+  mediaType: 'tv',
+  title: 'Breaking Bad',
+  releaseYear: 2008,
+};
+
 function moviePage(page = 1, movies: Movie[] = [sampleMovie]): MoviePage {
   return { movies, page, totalPages: 3 };
 }
@@ -88,6 +96,61 @@ describe('GET /api/movies', () => {
     const spy = vi.spyOn(movieService, 'listMovies').mockResolvedValue(moviePage());
 
     const response = await request(app).get('/api/movies?page=1&page=2');
+
+    expect(response.status).toBe(400);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it.each(['animation', 'series'] as const)(
+    'passes the %s category to the service',
+    async (category) => {
+      const spy = vi.spyOn(movieService, 'listMovies').mockResolvedValueOnce(moviePage());
+
+      const response = await request(app).get('/api/movies').query({ category });
+
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({ movies: [sampleMovie], page: 1, totalPages: 3 });
+      expect(spy).toHaveBeenCalledWith(undefined, 1, category);
+    },
+  );
+
+  it('passes a category together with a search term and page', async () => {
+    const spy = vi.spyOn(movieService, 'listMovies').mockResolvedValueOnce(moviePage(2));
+
+    const response = await request(app)
+      .get('/api/movies')
+      .query({ search: 'Matrix', page: '2', category: 'animation' });
+
+    expect(response.status).toBe(200);
+    expect(spy).toHaveBeenCalledWith('Matrix', 2, 'animation');
+  });
+
+  it('keeps the default movie call signature for an explicit movies category', async () => {
+    const spy = vi.spyOn(movieService, 'listMovies').mockResolvedValueOnce(moviePage());
+
+    const response = await request(app).get('/api/movies').query({ category: 'movies' });
+
+    expect(response.status).toBe(200);
+    expect(spy).toHaveBeenCalledWith(undefined, 1);
+  });
+
+  it.each(['documentary', 'ANIMATION', ''])(
+    'rejects the invalid category %j with a 400 error',
+    async (category) => {
+      const spy = vi.spyOn(movieService, 'listMovies').mockResolvedValue(moviePage());
+
+      const response = await request(app).get('/api/movies').query({ category });
+
+      expect(response.status).toBe(400);
+      expect(response.body).toEqual({ error: expect.any(String) });
+      expect(spy).not.toHaveBeenCalled();
+    },
+  );
+
+  it('rejects a repeated category parameter with a 400 error', async () => {
+    const spy = vi.spyOn(movieService, 'listMovies').mockResolvedValue(moviePage());
+
+    const response = await request(app).get('/api/movies?category=movies&category=series');
 
     expect(response.status).toBe(400);
     expect(spy).not.toHaveBeenCalled();
@@ -324,5 +387,49 @@ describe('GET /api/movies/:id', () => {
     expect(response.body).toEqual({ error: 'Failed to load movie details' });
 
     spy.mockRestore();
+  });
+});
+
+describe('GET /api/tv/:id', () => {
+  it('loads TV details with the tv media type', async () => {
+    const spy = vi.spyOn(movieService, 'getMovieById').mockResolvedValueOnce(sampleTvMovie);
+
+    const response = await request(app).get('/api/tv/1396');
+
+    expect(response.status).toBe(200);
+    expect(response.headers['content-type']).toMatch(/application\/json/);
+    expect(response.body).toEqual({ movie: sampleTvMovie });
+    expect(spy).toHaveBeenCalledWith(1396, 'tv');
+  });
+
+  it('responds with 404 when the TV entry does not exist', async () => {
+    const spy = vi.spyOn(movieService, 'getMovieById').mockResolvedValueOnce(null);
+
+    const response = await request(app).get('/api/tv/999999');
+
+    expect(response.status).toBe(404);
+    expect(response.body).toEqual({ error: 'Movie not found' });
+    expect(spy).toHaveBeenCalledWith(999999, 'tv');
+  });
+
+  it('responds with 400 for an invalid TV id', async () => {
+    const spy = vi.spyOn(movieService, 'getMovieById').mockResolvedValue(null);
+
+    const response = await request(app).get('/api/tv/not-a-number');
+
+    expect(response.status).toBe(400);
+    expect(response.body).toEqual({ error: 'Movie id must be a positive integer' });
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('responds with 502 when the movie provider fails', async () => {
+    vi.spyOn(movieService, 'getMovieById').mockRejectedValueOnce(
+      new TmdbApiError('Could not reach TMDB.'),
+    );
+
+    const response = await request(app).get('/api/tv/1396');
+
+    expect(response.status).toBe(502);
+    expect(response.body).toEqual({ error: 'Movie data provider is unavailable' });
   });
 });

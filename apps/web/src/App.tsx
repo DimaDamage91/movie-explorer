@@ -3,6 +3,8 @@ import {
   fetchMovieDetails,
   fetchMovies,
   fetchProductionCountries,
+  type CatalogCategory,
+  type MediaType,
   type Movie,
   type MovieVideo,
 } from './api.ts';
@@ -32,14 +34,17 @@ const FOCUS_RING =
 const PRIMARY_BUTTON = `inline-flex items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-graphite-deep transition duration-200 hover:bg-accent-hover active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`;
 const SECONDARY_BUTTON = `inline-flex items-center justify-center gap-2 rounded-lg border border-line bg-card px-4 py-2 text-sm font-semibold text-ink transition duration-200 hover:border-accent/60 hover:bg-raised active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`;
 const ACCENT_BADGE =
-  'inline-flex items-center rounded-full border border-accent/40 bg-accent/10 px-3 py-1 text-xs font-semibold text-accent';
+  'inline-flex max-w-full items-center rounded-full border border-accent/40 bg-accent/10 px-2 py-1 text-[0.65rem] font-semibold text-accent sm:px-3 sm:text-xs';
 const NEUTRAL_BADGE =
-  'inline-flex items-center rounded-full border border-line bg-graphite-deep/80 px-3 py-1 text-xs font-semibold text-ink';
+  'inline-flex max-w-full items-center rounded-full border border-line bg-graphite-deep/80 px-2 py-1 text-[0.65rem] font-semibold text-ink sm:px-3 sm:text-xs';
 const FILTER_LABEL =
   'flex flex-col gap-1 text-[0.7rem] font-semibold tracking-[0.15em] text-muted uppercase';
 const FILTER_GROUP_LABEL = 'text-[0.7rem] font-semibold tracking-[0.15em] text-muted uppercase';
 const FILTER_INPUT = `rounded-lg border border-line bg-card px-2 py-1.5 text-sm font-medium text-ink transition duration-200 hover:border-accent/50 focus:border-accent focus:outline-none ${FOCUS_RING}`;
 const FILTER_SELECT = `rounded-lg border border-line bg-card px-3 py-1.5 text-sm font-medium text-ink transition duration-200 hover:border-accent/50 focus:border-accent focus:outline-none ${FOCUS_RING}`;
+// Two poster cards per row on phones keeps titles readable without a wide
+// horizontal scroll; larger breakpoints keep the existing desktop grid.
+const MOVIE_GRID = 'mt-6 grid grid-cols-2 gap-3 sm:grid-cols-2 sm:gap-5 md:grid-cols-3 xl:grid-cols-4';
 
 // The genre and country filters use "all" to mean "no restriction".
 const ALL_FILTER = 'all';
@@ -318,8 +323,16 @@ function needsMovieMetadata(movie: Movie): boolean {
 }
 
 function mergeMovieMetadata(movie: Movie, details: Movie | null | undefined): Movie {
-  // Ignore unexpected payloads, for example an error body without a movie.
-  if (!details || typeof details.id !== 'number' || details.id !== movie.id) return movie;
+  // Ignore unexpected payloads and details from the wrong catalog: movie and TV
+  // ids can overlap in localStorage snapshots.
+  if (
+    !details ||
+    typeof details.id !== 'number' ||
+    details.id !== movie.id ||
+    (details.mediaType ?? 'movie') !== (movie.mediaType ?? 'movie')
+  ) {
+    return movie;
+  }
 
   const genres = details.genres ?? movie.genres;
   const runtime = details.runtime ?? movie.runtime;
@@ -349,7 +362,12 @@ function mergeEntryMetadata<T extends WatchlistEntry | WatchedEntry>(
   let changed = false;
 
   const next = entries.map((entry) => {
-    if (entry.movieId !== details.id) return entry;
+    if (
+      entry.movieId !== details.id ||
+      (entry.movie.mediaType ?? 'movie') !== (details.mediaType ?? 'movie')
+    ) {
+      return entry;
+    }
 
     const movie = mergeMovieMetadata(entry.movie, details);
     if (movie === entry.movie) return entry;
@@ -418,7 +436,7 @@ function RatingBadge({ rating, className = '' }: { rating: number | null; classN
 
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-md border border-line/70 bg-graphite-deep/85 px-2 py-1 text-xs font-semibold text-ink backdrop-blur ${className}`}
+      className={`inline-flex max-w-full items-center gap-1.5 rounded-md border border-line/70 bg-graphite-deep/85 px-2 py-1 text-[0.65rem] font-semibold text-ink backdrop-blur sm:text-xs ${className}`}
     >
       <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" className="h-3.5 w-3.5 text-accent">
         <path d="M10 1.6l2.55 5.2 5.75.85-4.15 4.05.98 5.72L10 14.72 4.87 17.4l.98-5.72L1.7 7.65l5.75-.85L10 1.6z" />
@@ -736,7 +754,7 @@ function HeroBanner({
 }: {
   movie: Movie;
   trailer: MovieVideo | null;
-  onOpen: (movieId: number) => void;
+  onOpen: (movie: Movie) => void;
 }) {
   return (
     <section
@@ -784,7 +802,7 @@ function HeroBanner({
         <p className="max-w-xl text-sm leading-6 text-muted sm:text-base">
           {formatOverview(movie.overview)}
         </p>
-        <button type="button" onClick={() => onOpen(movie.id)} className={`${PRIMARY_BUTTON} mt-1`}>
+        <button type="button" onClick={() => onOpen(movie)} className={`${PRIMARY_BUTTON} mt-1`}>
           <svg aria-hidden="true" viewBox="0 0 20 20" fill="currentColor" className="h-4 w-4">
             <path d="M6.5 4.2a.8.8 0 0 1 1.2-.7l8 5.8a.8.8 0 0 1 0 1.4l-8 5.8a.8.8 0 0 1-1.2-.7V4.2z" />
           </svg>
@@ -806,17 +824,17 @@ function MovieGridCard({
   movie: Movie;
   inWatchlist: boolean;
   watched: boolean;
-  onOpen: (movieId: number) => void;
+  onOpen: (movie: Movie) => void;
   onAddToWatchlist: (movie: Movie) => void;
-  onRemoveFromWatchlist: (movieId: number) => void;
+  onRemoveFromWatchlist: (movie: Movie) => void;
 }) {
   return (
-    <li className="group flex flex-col overflow-hidden rounded-xl border border-line/70 bg-card shadow-card transition duration-300 hover:-translate-y-1 hover:border-accent/50 hover:shadow-glow">
+    <li className="group flex min-w-0 flex-col overflow-hidden rounded-xl border border-line/70 bg-card shadow-card transition duration-300 hover:-translate-y-1 hover:border-accent/50 hover:shadow-glow">
       <button
         type="button"
-        onClick={() => onOpen(movie.id)}
+        onClick={() => onOpen(movie)}
         aria-label={`View details for ${movie.title}`}
-        className={`flex flex-1 flex-col text-left ${FOCUS_RING}`}
+        className={`flex min-w-0 flex-1 flex-col text-left ${FOCUS_RING}`}
       >
         <div className="relative">
           <PosterFrame movie={movie} className="aspect-[2/3]" />
@@ -824,7 +842,7 @@ function MovieGridCard({
             aria-hidden="true"
             className="pointer-events-none absolute inset-0 bg-gradient-to-t from-graphite-deep/45 via-transparent to-transparent"
           />
-          <div className="absolute inset-x-3 top-3 flex items-start justify-between gap-2">
+          <div className="absolute inset-x-2 top-2 flex items-start justify-between gap-1 sm:inset-x-3 sm:top-3 sm:gap-2">
             <RatingBadge rating={movie.rating} />
             <div className="flex flex-col items-end gap-2">
               {inWatchlist && <span className={ACCENT_BADGE}>In Watchlist</span>}
@@ -832,8 +850,8 @@ function MovieGridCard({
             </div>
           </div>
         </div>
-        <div className="flex flex-1 flex-col p-4">
-          <h3 className="text-base leading-snug font-semibold text-ink transition duration-200 group-hover:text-accent-hover">
+        <div className="flex min-w-0 flex-1 flex-col p-3 sm:p-4">
+          <h3 className="text-sm leading-snug font-semibold break-words text-ink transition duration-200 group-hover:text-accent-hover sm:text-base">
             {movie.title}
           </h3>
           <p className="mt-1 text-sm text-muted">{formatReleaseYear(movie.releaseYear)}</p>
@@ -843,13 +861,13 @@ function MovieGridCard({
       {/* A watched movie is indicated only by the badge on the poster; the
           footer is left out so it cannot show a second "Watched" label. */}
       {!watched && (
-        <div className="border-t border-line/70 px-4 py-3">
+        <div className="border-t border-line/70 px-3 py-2.5 sm:px-4 sm:py-3">
           {inWatchlist ? (
             <button
               type="button"
-              onClick={() => onRemoveFromWatchlist(movie.id)}
+              onClick={() => onRemoveFromWatchlist(movie)}
               aria-label={`Remove ${movie.title} from Watchlist`}
-              className={`${SECONDARY_BUTTON} w-full`}
+              className={`${SECONDARY_BUTTON} w-full px-2 text-xs sm:px-4 sm:text-sm`}
             >
               Remove from Watchlist
             </button>
@@ -858,7 +876,7 @@ function MovieGridCard({
               type="button"
               onClick={() => onAddToWatchlist(movie)}
               aria-label={`Add ${movie.title} to Watchlist`}
-              className={`${PRIMARY_BUTTON} w-full`}
+              className={`${PRIMARY_BUTTON} w-full px-2 text-xs sm:px-4 sm:text-sm`}
             >
               Add to Watchlist
             </button>
@@ -880,9 +898,9 @@ function SavedMovieCard({
   movie: Movie;
   kind: 'watchlist' | 'watched';
   watchedAt?: string;
-  onOpen: (movieId: number) => void;
+  onOpen: (movie: Movie) => void;
   onMarkAsWatched?: (movie: Movie) => void;
-  onRemove: (movieId: number) => void;
+  onRemove: (movie: Movie) => void;
 }) {
   const meta = [
     formatRating(movie.rating),
@@ -892,12 +910,12 @@ function SavedMovieCard({
   ].filter((value): value is string => Boolean(value));
 
   return (
-    <li className="group flex flex-col overflow-hidden rounded-xl border border-line/70 bg-card shadow-card transition duration-300 hover:-translate-y-1 hover:border-accent/50 hover:shadow-glow">
+    <li className="group flex min-w-0 flex-col overflow-hidden rounded-xl border border-line/70 bg-card shadow-card transition duration-300 hover:-translate-y-1 hover:border-accent/50 hover:shadow-glow">
       <button
         type="button"
-        onClick={() => onOpen(movie.id)}
+        onClick={() => onOpen(movie)}
         aria-label={`View details for ${movie.title}`}
-        className={`flex flex-1 flex-col text-left ${FOCUS_RING}`}
+        className={`flex min-w-0 flex-1 flex-col text-left ${FOCUS_RING}`}
       >
         <div className="relative">
           <PosterFrame movie={movie} className="aspect-[2/3]" />
@@ -905,14 +923,14 @@ function SavedMovieCard({
             aria-hidden="true"
             className="pointer-events-none absolute inset-0 bg-gradient-to-t from-graphite-deep/45 via-transparent to-transparent"
           />
-          <div className="absolute inset-x-3 top-3 flex justify-end">
+          <div className="absolute inset-x-2 top-2 flex justify-end sm:inset-x-3 sm:top-3">
             <span className={kind === 'watchlist' ? ACCENT_BADGE : NEUTRAL_BADGE}>
               {kind === 'watchlist' ? 'In Watchlist' : 'Watched'}
             </span>
           </div>
         </div>
-        <div className="flex flex-1 flex-col p-4">
-          <h3 className="text-base leading-snug font-semibold text-ink transition duration-200 group-hover:text-accent-hover">
+        <div className="flex min-w-0 flex-1 flex-col p-3 sm:p-4">
+          <h3 className="text-sm leading-snug font-semibold break-words text-ink transition duration-200 group-hover:text-accent-hover sm:text-base">
             {movie.title}
           </h3>
           <p className="mt-1 text-sm text-muted">{formatReleaseYear(movie.releaseYear)}</p>
@@ -927,22 +945,22 @@ function SavedMovieCard({
           )}
         </div>
       </button>
-      <div className="flex flex-wrap gap-2 border-t border-line/70 px-4 py-3">
+      <div className="flex flex-wrap gap-1.5 border-t border-line/70 px-3 py-2.5 sm:gap-2 sm:px-4 sm:py-3">
         {kind === 'watchlist' && onMarkAsWatched ? (
           <>
             <button
               type="button"
               onClick={() => onMarkAsWatched(movie)}
               aria-label={`Mark ${movie.title} as watched`}
-              className={PRIMARY_BUTTON}
+              className={`${PRIMARY_BUTTON} flex-1 px-2 text-xs sm:px-4 sm:text-sm`}
             >
               Mark as watched
             </button>
             <button
               type="button"
-              onClick={() => onRemove(movie.id)}
+              onClick={() => onRemove(movie)}
               aria-label={`Remove ${movie.title} from Watchlist`}
-              className={SECONDARY_BUTTON}
+              className={`${SECONDARY_BUTTON} flex-1 px-2 text-xs sm:px-4 sm:text-sm`}
             >
               Remove from Watchlist
             </button>
@@ -950,9 +968,9 @@ function SavedMovieCard({
         ) : (
           <button
             type="button"
-            onClick={() => onRemove(movie.id)}
+            onClick={() => onRemove(movie)}
             aria-label={`Remove ${movie.title} from Watched`}
-            className={SECONDARY_BUTTON}
+            className={`${SECONDARY_BUTTON} flex-1 px-2 text-xs sm:px-4 sm:text-sm`}
           >
             Remove from Watched
           </button>
@@ -962,7 +980,58 @@ function SavedMovieCard({
   );
 }
 
+// `view` stays the content currently rendered; `section` is the highlighted
+// destination in the mobile bottom navigation. Home and Movies share the movie
+// catalog, but Home also shows the featured trailer banner.
 type View = 'movies' | 'watchlist' | 'watched';
+type Section = 'home' | 'movies' | 'animation' | 'series' | 'library';
+
+interface SelectedMedia {
+  id: number;
+  mediaType: MediaType;
+}
+
+interface SectionCopy {
+  title: string;
+  subtitle: string;
+  heading: string;
+}
+
+function sectionCopy(section: Section): SectionCopy {
+  switch (section) {
+    case 'animation':
+      return {
+        title: 'Animation',
+        subtitle: 'Animated movies selected from the TMDB Animation genre.',
+        heading: 'Animation',
+      };
+    case 'series':
+      return {
+        title: 'Series',
+        subtitle: 'Popular TV shows from TMDB.',
+        heading: 'TV Shows',
+      };
+    case 'movies':
+      return {
+        title: 'Movies',
+        subtitle: 'Browse popular movies and find something to watch next.',
+        heading: 'Movies',
+      };
+    case 'home':
+    default:
+      return {
+        title: 'Discover movies',
+        subtitle: 'Browse popular movies and find something to watch next.',
+        heading: 'Movies',
+      };
+  }
+}
+
+function catalogCategoryForSection(section: Section): CatalogCategory {
+  if (section === 'animation') return 'animation';
+  if (section === 'series') return 'series';
+  return 'movies';
+}
 
 function formatWatchedDate(watchedAt: string): string {
   const date = new Date(watchedAt);
@@ -980,9 +1049,71 @@ function navButtonClasses(active: boolean): string {
   }`;
 }
 
+// Mobile-only fixed navigation. The accessible name includes "section" so it
+// does not duplicate the desktop header buttons in tests or screen readers.
+function BottomNav({
+  active,
+  onSelect,
+}: {
+  active: Section;
+  onSelect: (section: Section) => void;
+}) {
+  const items: { id: Section; label: string; icon: string }[] = [
+    { id: 'home', label: 'Home', icon: 'M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z' },
+    { id: 'movies', label: 'Movies', icon: 'M4 5h16v14H4zM8 5v14M16 5v14M4 9h4M16 9h4' },
+    { id: 'animation', label: 'Animation', icon: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM8 14c1-1 2-1 3 0m2 0c1-1 2-1 3 0M9 9h.01M15 9h.01' },
+    { id: 'series', label: 'Series', icon: 'M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM9 7h6M9 11h6M9 15h4' },
+    { id: 'library', label: 'Library', icon: 'M5 4h12a1 1 0 0 1 1 1v15l-7-4-7 4V5a1 1 0 0 1 1-1z' },
+  ];
+
+  return (
+    <nav
+      aria-label="Mobile navigation"
+      className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-line/70 bg-graphite-deep/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md sm:hidden"
+    >
+      {items.map((item) => {
+        const isActive = item.id === active;
+
+        return (
+          <button
+            key={item.id}
+            type="button"
+            aria-label={`${item.label} section`}
+            aria-current={isActive ? 'page' : undefined}
+            onClick={() => onSelect(item.id)}
+            className={`flex min-w-0 flex-col items-center gap-1 px-1 py-2 text-[0.65rem] font-semibold transition duration-200 ${FOCUS_RING} ${
+              isActive ? 'text-accent' : 'text-muted hover:text-ink'
+            }`}
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="h-5 w-5 shrink-0"
+            >
+              <path d={item.icon} />
+            </svg>
+            <span className="w-full truncate">{item.label}</span>
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
+
 export default function App() {
   const [view, setView] = useState<View>('movies');
+  const [section, setSection] = useState<Section>('home');
+  const [catalogCategory, setCatalogCategory] = useState<CatalogCategory>('movies');
   const [moviesStatus, setMoviesStatus] = useState<MoviesStatus>({ state: 'loading' });
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  // A stable random seed picks the featured movie without choosing during
+  // render. Navigation, refresh and pagination handlers replace it.
+  const [featuredSeed, setFeaturedSeed] = useState(() => Math.random());
   const [searchInput, setSearchInput] = useState('');
   const [activeSearch, setActiveSearch] = useState('');
   const [moviePage, setMoviePage] = useState(1);
@@ -1000,13 +1131,14 @@ export default function App() {
   const [catalogCountries, setCatalogCountries] = useState<string[]>([]);
   // The featured movie's trailer is loaded only for the Discover banner.
   const [featuredTrailer, setFeaturedTrailer] = useState<{
-    movieId: number;
+    id: number;
+    mediaType: MediaType;
     video: MovieVideo;
   } | null>(null);
   const [selectedTrailerKey, setSelectedTrailerKey] = useState<string | null>(null);
   const prefersReducedMotion = usePrefersReducedMotion();
 
-  const [selectedMovieId, setSelectedMovieId] = useState<number | null>(null);
+  const [selectedMedia, setSelectedMedia] = useState<SelectedMedia | null>(null);
   const [movieDetailsStatus, setMovieDetailsStatus] = useState<MovieDetailsStatus>({
     state: 'loading',
   });
@@ -1019,7 +1151,7 @@ export default function App() {
   const [watchedEntries, setWatchedEntries] = useState<WatchedEntry[]>(() => loadWatched());
   // Movie ids that were already looked up, so a failed lookup is not retried on
   // every render and switching views does not send duplicate requests.
-  const attemptedMetadata = useRef<Set<number>>(new Set());
+  const attemptedMetadata = useRef<Set<string>>(new Set());
   // One controller for all metadata lookups, cancelled only when the app unmounts
   // so a state update cannot cancel sibling requests.
   const metadataController = useRef<AbortController | null>(null);
@@ -1050,7 +1182,7 @@ export default function App() {
   useEffect(() => {
     const controller = new AbortController();
 
-    fetchMovies(activeSearch, moviePage, controller.signal)
+    fetchMovies(activeSearch, moviePage, controller.signal, catalogCategory)
       .then((moviePageResult) => {
         if (controller.signal.aborted) return;
         setMoviesStatus({
@@ -1068,7 +1200,7 @@ export default function App() {
       });
 
     return () => controller.abort();
-  }, [reloadToken, activeSearch, moviePage]);
+  }, [reloadToken, activeSearch, moviePage, catalogCategory]);
 
   // The country filter lists the countries TMDB knows, not only the current page.
   useEffect(() => {
@@ -1087,11 +1219,11 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (selectedMovieId === null) return;
+    if (selectedMedia === null) return;
 
     const controller = new AbortController();
 
-    fetchMovieDetails(selectedMovieId, controller.signal)
+    fetchMovieDetails(selectedMedia.id, controller.signal, selectedMedia.mediaType)
       .then((movie) => {
         if (controller.signal.aborted) return;
         setMovieDetailsStatus({ state: 'ready', movie });
@@ -1103,7 +1235,7 @@ export default function App() {
       });
 
     return () => controller.abort();
-  }, [selectedMovieId, detailsReloadToken]);
+  }, [selectedMedia, detailsReloadToken]);
 
   // Snapshots saved before genres and runtime existed are completed once, then
   // saved back so the cards (and future reloads) show the same metadata.
@@ -1111,21 +1243,26 @@ export default function App() {
     if (view === 'movies') return;
 
     const entries = view === 'watchlist' ? watchlistEntries : watchedEntries;
-    const missingIds = [
-      ...new Set(
-        entries.filter((entry) => needsMovieMetadata(entry.movie)).map((entry) => entry.movieId),
-      ),
-    ].filter((movieId) => !attemptedMetadata.current.has(movieId));
+    const missingMedia = [
+      ...new Map(
+        entries
+          .filter((entry) => needsMovieMetadata(entry.movie))
+          .map((entry) => {
+            const mediaType = entry.movie.mediaType ?? 'movie';
+            return [`${mediaType}:${entry.movieId}`, { id: entry.movieId, mediaType }] as const;
+          }),
+      ).values(),
+    ].filter(({ id, mediaType }) => !attemptedMetadata.current.has(`${mediaType}:${id}`));
 
-    if (missingIds.length === 0) return;
+    if (missingMedia.length === 0) return;
 
     metadataController.current ??= new AbortController();
     const signal = metadataController.current.signal;
 
-    for (const movieId of missingIds) {
-      attemptedMetadata.current.add(movieId);
+    for (const { id, mediaType } of missingMedia) {
+      attemptedMetadata.current.add(`${mediaType}:${id}`);
 
-      fetchMovieDetails(movieId, signal)
+      fetchMovieDetails(id, signal, mediaType)
         .then((details) => {
           if (signal.aborted) return;
           setWatchlistEntries((current) => mergeEntryMetadata(current, details));
@@ -1142,26 +1279,29 @@ export default function App() {
   }, []);
 
   function handleAddToWatchlist(movie: Movie) {
-    if (isWatched(watchedEntries, movie.id)) return;
+    if (isWatched(watchedEntries, movie.id, movie.mediaType)) return;
     setWatchlistEntries((current) => addToWatchlist(current, movie));
   }
 
-  function handleRemoveFromWatchlist(movieId: number) {
-    setWatchlistEntries((current) => removeFromWatchlist(current, movieId));
+  function handleRemoveFromWatchlist(movie: Movie) {
+    setWatchlistEntries((current) => removeFromWatchlist(current, movie.id, movie.mediaType));
   }
 
   function handleMarkAsWatched(movie: Movie) {
     const watchedAt = new Date().toISOString();
-    setWatchlistEntries((current) => removeFromWatchlist(current, movie.id));
+    setWatchlistEntries((current) =>
+      removeFromWatchlist(current, movie.id, movie.mediaType),
+    );
     setWatchedEntries((current) => addWatched(current, movie, watchedAt));
   }
 
-  function handleRemoveFromWatched(movieId: number) {
-    setWatchedEntries((current) => removeWatched(current, movieId));
+  function handleRemoveFromWatched(movie: Movie) {
+    setWatchedEntries((current) => removeWatched(current, movie.id, movie.mediaType));
   }
 
   function handleRetry() {
     setMoviesStatus({ state: 'loading' });
+    setFeaturedSeed(Math.random());
     setReloadToken((value) => value + 1);
   }
 
@@ -1170,6 +1310,7 @@ export default function App() {
     if (moviesStatus.state === 'ready' && nextPage > moviesStatus.totalPages) return;
 
     setMoviesStatus({ state: 'loading' });
+    setFeaturedSeed(Math.random());
     setMoviePage(nextPage);
   }
 
@@ -1230,36 +1371,80 @@ export default function App() {
     setSortBy(DEFAULT_SORT);
   }
 
-  function handleOpenMovie(movieId: number) {
-    setSelectedMovieId(movieId);
+  function resetCatalog() {
+    setSearchInput('');
+    setActiveSearch('');
+    setMoviePage(1);
+    setFeaturedSeed(Math.random());
+  }
+
+  function handleOpenMovie(movie: Movie) {
+    setSelectedMedia({ id: movie.id, mediaType: movie.mediaType ?? 'movie' });
     setDetailsReloadToken(0);
     setMovieDetailsStatus({ state: 'loading' });
     setSelectedTrailerKey(null);
   }
 
   function handleCloseMovie() {
-    setSelectedMovieId(null);
+    setSelectedMedia(null);
     setMovieDetailsStatus({ state: 'loading' });
     setDetailsReloadToken(0);
   }
 
+  // Desktop keeps its original Movies/Watchlist/Watched tabs. Movies returns to
+  // the Discover view with a fresh random featured movie.
   function handleSelectView(nextView: View) {
-    if (selectedMovieId !== null) handleCloseMovie();
+    if (selectedMedia !== null) handleCloseMovie();
+
+    if (nextView === 'movies') {
+      setView('movies');
+      setSection('home');
+      setCatalogCategory('movies');
+      resetCatalog();
+      return;
+    }
+
+    setView(nextView);
+    setSection('library');
+  }
+
+  // The mobile bottom navigation selects a real catalog. Switching sections
+  // starts at page one without an old search term carrying over.
+  function handleSelectSection(nextSection: Section) {
+    if (selectedMedia !== null) handleCloseMovie();
+
+    if (nextSection === 'library') {
+      setSection('library');
+      if (view !== 'watchlist' && view !== 'watched') setView('watchlist');
+      return;
+    }
+
+    setSection(nextSection);
+    setView('movies');
+    setCatalogCategory(catalogCategoryForSection(nextSection));
+    resetCatalog();
+    setFiltersOpen(false);
+  }
+
+  function handleSelectLibraryTab(nextView: View) {
+    if (selectedMedia !== null) handleCloseMovie();
+    setSection('library');
     setView(nextView);
   }
 
-  // The logo returns to the main Movies view from details, other tabs, search
-  // results or a later page of the catalog.
+  // The logo returns to Home from details, other sections, search results or a
+  // later page of the catalog.
   function handleGoHome() {
-    if (selectedMovieId !== null) handleCloseMovie();
-    setSearchInput('');
-    setActiveSearch('');
-    setMoviePage(1);
+    if (selectedMedia !== null) handleCloseMovie();
+    resetCatalog();
     setView('movies');
+    setSection('home');
+    setCatalogCategory('movies');
+    setFiltersOpen(false);
   }
 
   function handleRetryDetails() {
-    if (selectedMovieId === null) return;
+    if (selectedMedia === null) return;
     setDetailsReloadToken((value) => value + 1);
     setMovieDetailsStatus({ state: 'loading' });
   }
@@ -1326,12 +1511,21 @@ export default function App() {
             country.toLowerCase().includes(countrySearchTerm) || country === selectedCountry,
         );
 
+  // Prefer entries with artwork so the backdrop/poster fallback stays
+  // meaningful. The seed changes on Home navigation, retry and pagination, so
+  // the banner shows a new pick without an extra catalog request.
+  const featuredCandidates =
+    section === 'home' && moviesStatus.state === 'ready'
+      ? moviesStatus.movies.filter((movie) => movie.backdropUrl || movie.posterUrl)
+      : [];
+  const featuredPool =
+    featuredCandidates.length > 0 ? featuredCandidates : moviesStatus.state === 'ready' ? moviesStatus.movies : [];
   const featuredMovie =
-    moviesStatus.state === 'ready'
-      ? (moviesStatus.movies.find((movie) => movie.backdropUrl) ?? moviesStatus.movies[0])
+    section === 'home' && featuredPool.length > 0
+      ? featuredPool[Math.min(featuredPool.length - 1, Math.floor(featuredSeed * featuredPool.length))]
       : undefined;
 
-  const showSearch = selectedMovieId === null && view === 'movies';
+  const showSearch = selectedMedia === null && view === 'movies';
   const detailsMovie =
     movieDetailsStatus.state === 'ready' ? movieDetailsStatus.movie : undefined;
   const trailerOptions = selectTrailerOptions(detailsMovie?.videos);
@@ -1346,7 +1540,9 @@ export default function App() {
     ? null
     : selectBackgroundTrailer(detailsMovie?.videos);
   const featuredTrailerVideo =
-    featuredMovie && featuredTrailer?.movieId === featuredMovie.id
+    featuredMovie &&
+    featuredTrailer?.id === featuredMovie.id &&
+    featuredTrailer.mediaType === (featuredMovie.mediaType ?? 'movie')
       ? featuredTrailer.video
       : null;
 
@@ -1358,17 +1554,17 @@ export default function App() {
       return;
     }
 
-    const movieId = featuredMovie.id;
+    const { id, mediaType = 'movie' } = featuredMovie;
     // Avoid refetching when this featured movie's trailer is already known.
-    if (featuredTrailer?.movieId === movieId) return;
+    if (featuredTrailer?.id === id && featuredTrailer.mediaType === mediaType) return;
 
     const controller = new AbortController();
 
-    fetchMovieDetails(movieId, controller.signal)
+    fetchMovieDetails(id, controller.signal, mediaType)
       .then((movie) => {
         if (controller.signal.aborted) return;
         const video = selectBackgroundTrailer(movie.videos);
-        if (video) setFeaturedTrailer({ movieId, video });
+        if (video) setFeaturedTrailer({ id, mediaType, video });
       })
       .catch(() => {
         // The poster/backdrop fallback stays visible when the lookup fails.
@@ -1398,7 +1594,7 @@ export default function App() {
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center lg:justify-end">
             <nav
               aria-label="Main navigation"
-              className="flex items-center gap-1 self-start overflow-x-auto rounded-full border border-line/70 bg-card/60 p-1"
+              className="hidden items-center gap-1 self-start overflow-x-auto rounded-full border border-line/70 bg-card/60 p-1 sm:flex"
             >
               <button
                 type="button"
@@ -1460,7 +1656,36 @@ export default function App() {
       {showSearch && (
         <div className="border-b border-line/70 bg-graphite-deep/60">
           <div className="mx-auto max-w-7xl px-4 py-4 sm:px-6">
-            <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-[minmax(0,1.05fr)_minmax(0,0.9fr)_minmax(0,1.45fr)_minmax(0,0.95fr)] xl:items-end">
+            <div className="mb-3 flex items-center justify-between gap-3 sm:hidden">
+              <button
+                type="button"
+                aria-expanded={filtersOpen}
+                aria-controls="movie-filters"
+                onClick={() => setFiltersOpen((open) => !open)}
+                className={`${SECONDARY_BUTTON} h-9 px-3`}
+              >
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  className="h-4 w-4"
+                >
+                  <path d="M3 5h14M6 10h8M9 15h2" />
+                </svg>
+                Filters
+              </button>
+              {(selectedGenre !== null || selectedCountry !== null || ratingRangeActive) && (
+                <span className="rounded-full border border-accent/40 bg-accent/10 px-2.5 py-1 text-xs font-semibold text-accent">
+                  Active
+                </span>
+              )}
+            </div>
+
+            <div id="movie-filters" className={`${filtersOpen ? 'block' : 'hidden'} sm:block`}>
+              <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-[minmax(0,1.05fr)_minmax(0,0.9fr)_minmax(0,1.45fr)_minmax(0,0.95fr)] xl:items-end">
               <YearRangeFilter
                 from={yearFrom}
                 to={yearTo}
@@ -1550,25 +1775,26 @@ export default function App() {
               <button type="button" onClick={handleClearFilters} className={`${SECONDARY_BUTTON} h-10 self-start lg:self-auto`}>
                 Clear Filters
               </button>
+              </div>
             </div>
           </div>
         </div>
       )}
 
-      <main className="mx-auto max-w-7xl px-4 pt-8 pb-16 sm:px-6">
-        {selectedMovieId === null ? (
+      <main className="mx-auto max-w-7xl px-4 pt-8 pb-28 sm:px-6 sm:pb-16">
+        {selectedMedia === null ? (
           view === 'movies' ? (
             <>
               <div>
                 <h1 className="text-2xl font-bold tracking-tight text-ink sm:text-3xl">
-                  Discover movies
+                  {sectionCopy(section).title}
                 </h1>
                 <p className="mt-1 text-sm text-muted sm:text-base">
-                  Browse popular movies and find something to watch next.
+                  {sectionCopy(section).subtitle}
                 </p>
               </div>
 
-              {activeSearch === '' && featuredMovie && (
+              {section === 'home' && activeSearch === '' && featuredMovie && (
                 <HeroBanner
                   movie={featuredMovie}
                   trailer={featuredTrailerVideo}
@@ -1580,10 +1806,16 @@ export default function App() {
                 <div className="flex flex-wrap items-end justify-between gap-3">
                   <div>
                     <h2 id="movies-heading" className="text-xl font-semibold tracking-tight text-ink">
-                      Movies
+                      {sectionCopy(section).heading}
                     </h2>
                     <p className="mt-1 text-sm text-muted">
-                      {activeSearch ? `Results for “${activeSearch}”` : 'Popular right now'}
+                      {activeSearch
+                        ? `Results for “${activeSearch}”`
+                        : section === 'animation'
+                          ? 'Popular animated movies'
+                          : section === 'series'
+                            ? 'Popular TV shows'
+                            : 'Popular right now'}
                     </p>
                   </div>
                   {moviesStatus.state === 'ready' && (
@@ -1612,10 +1844,7 @@ export default function App() {
                         <p className="text-sm text-muted">Fetching the latest movie list.</p>
                       </div>
                     </div>
-                    <div
-                      aria-hidden="true"
-                      className="mt-6 grid gap-5 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4"
-                    >
+                    <div aria-hidden="true" className={MOVIE_GRID}>
                       {Array.from({ length: 8 }).map((_, index) => (
                         <MovieCardSkeleton key={index} />
                       ))}
@@ -1663,13 +1892,17 @@ export default function App() {
 
                 {moviesStatus.state === 'ready' && visibleMovies.length > 0 && (
                   <>
-                    <ul className="mt-6 grid gap-5 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
+                    <ul className={MOVIE_GRID}>
                       {visibleMovies.map((movie) => (
                         <MovieGridCard
-                          key={movie.id}
+                          key={`${movie.mediaType ?? 'movie'}-${movie.id}`}
                           movie={movie}
-                          inWatchlist={isInWatchlist(watchlistEntries, movie.id)}
-                          watched={isWatched(watchedEntries, movie.id)}
+                          inWatchlist={isInWatchlist(
+                            watchlistEntries,
+                            movie.id,
+                            movie.mediaType,
+                          )}
+                          watched={isWatched(watchedEntries, movie.id, movie.mediaType)}
                           onOpen={handleOpenMovie}
                           onAddToWatchlist={handleAddToWatchlist}
                           onRemoveFromWatchlist={handleRemoveFromWatchlist}
@@ -1709,7 +1942,29 @@ export default function App() {
                 )}
               </section>
             </>
-          ) : view === 'watchlist' ? (
+          ) : (
+            <>
+              <nav aria-label="Library sections" className="mb-5 flex gap-2 sm:hidden">
+                <button
+                  type="button"
+                  aria-label="Watchlist tab"
+                  aria-current={view === 'watchlist' ? 'page' : undefined}
+                  onClick={() => handleSelectLibraryTab('watchlist')}
+                  className={navButtonClasses(view === 'watchlist')}
+                >
+                  Watchlist
+                </button>
+                <button
+                  type="button"
+                  aria-label="Watched tab"
+                  aria-current={view === 'watched' ? 'page' : undefined}
+                  onClick={() => handleSelectLibraryTab('watched')}
+                  className={navButtonClasses(view === 'watched')}
+                >
+                  Watched
+                </button>
+              </nav>
+              {view === 'watchlist' ? (
             <section aria-labelledby="watchlist-heading">
               <div className="flex flex-wrap items-end justify-between gap-3">
                 <div>
@@ -1736,10 +1991,10 @@ export default function App() {
                   description="Add movies you want to watch so you can find them here later."
                 />
               ) : (
-                <ul className="mt-6 grid gap-5 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
+                <ul className={MOVIE_GRID}>
                   {watchlistEntries.map((entry) => (
                     <SavedMovieCard
-                      key={entry.movieId}
+                      key={`${entry.movie.mediaType ?? 'movie'}-${entry.movieId}`}
                       movie={entry.movie}
                       kind="watchlist"
                       onOpen={handleOpenMovie}
@@ -1777,10 +2032,10 @@ export default function App() {
                   description="Movies you mark as watched will appear here."
                 />
               ) : (
-                <ul className="mt-6 grid gap-5 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
+                <ul className={MOVIE_GRID}>
                   {watchedEntries.map((entry) => (
                     <SavedMovieCard
-                      key={entry.movieId}
+                      key={`${entry.movie.mediaType ?? 'movie'}-${entry.movieId}`}
                       movie={entry.movie}
                       kind="watched"
                       watchedAt={entry.watchedAt}
@@ -1791,6 +2046,8 @@ export default function App() {
                 </ul>
               )}
             </section>
+              )}
+            </>
           )
         ) : (
           <section aria-labelledby="movie-details-heading">
@@ -1903,7 +2160,9 @@ export default function App() {
 
                       <div className="min-w-0">
                         <p className="text-xs font-semibold tracking-[0.25em] text-accent uppercase">
-                          Movie details
+                          {movieDetailsStatus.movie.mediaType === 'tv'
+                            ? 'TV details'
+                            : 'Movie details'}
                         </p>
                         <h2
                           id="movie-details-heading"
@@ -1934,9 +2193,17 @@ export default function App() {
                         </div>
 
                         <div className="mt-5 flex flex-wrap items-center gap-3">
-                          {isWatched(watchedEntries, movieDetailsStatus.movie.id) ? (
+                          {isWatched(
+                            watchedEntries,
+                            movieDetailsStatus.movie.id,
+                            movieDetailsStatus.movie.mediaType,
+                          ) ? (
                             <span className={NEUTRAL_BADGE}>Watched</span>
-                          ) : isInWatchlist(watchlistEntries, movieDetailsStatus.movie.id) ? (
+                          ) : isInWatchlist(
+                            watchlistEntries,
+                            movieDetailsStatus.movie.id,
+                            movieDetailsStatus.movie.mediaType,
+                          ) ? (
                             <>
                               <span className={ACCENT_BADGE}>In Watchlist</span>
                               <button
@@ -1949,7 +2216,7 @@ export default function App() {
                               <button
                                 type="button"
                                 onClick={() =>
-                                  handleRemoveFromWatchlist(movieDetailsStatus.movie.id)
+                                  handleRemoveFromWatchlist(movieDetailsStatus.movie)
                                 }
                                 className={SECONDARY_BUTTON}
                               >
@@ -2057,6 +2324,8 @@ export default function App() {
           </section>
         )}
       </main>
+
+      <BottomNav active={section} onSelect={handleSelectSection} />
     </div>
   );
 }

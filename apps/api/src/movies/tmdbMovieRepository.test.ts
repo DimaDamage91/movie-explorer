@@ -25,6 +25,80 @@ const genreList = [
   { id: 80, name: 'Crime' },
 ];
 
+const animationGenreListBody = {
+  genres: [
+    { id: 16, name: 'Animation' },
+    { id: 14, name: 'Fantasy' },
+    { id: 18, name: 'Drama' },
+  ],
+};
+
+const tvGenreListBody = {
+  genres: [
+    { id: 18, name: 'Drama' },
+    { id: 80, name: 'Crime' },
+    { id: 878, name: 'Science Fiction' },
+  ],
+};
+
+const animationPayload = {
+  page: 2,
+  total_pages: 5,
+  results: [
+    {
+      id: 129,
+      title: 'Spirited Away',
+      release_date: '2001-07-20',
+      poster_path: '/spirited-away.jpg',
+      backdrop_path: null,
+      overview: 'A young girl enters a world of spirits.',
+      vote_average: 8.5,
+      popularity: 790,
+      genre_ids: [16, 14],
+    },
+    {
+      id: 862,
+      title: 'Toy Story',
+      release_date: '1995-11-22',
+      poster_path: '/toy-story.jpg',
+      backdrop_path: null,
+      overview: 'A cowboy and a space toy become friends.',
+      vote_average: 8.0,
+      popularity: 470,
+      genre_ids: [16],
+    },
+  ],
+};
+
+const tvPopularPayload = {
+  page: 1,
+  total_pages: 4,
+  results: [
+    {
+      id: 1396,
+      name: 'Breaking Bad',
+      first_air_date: '2008-01-20',
+      poster_path: '/breaking-bad.jpg',
+      backdrop_path: null,
+      overview: 'A chemistry teacher turns to making meth.',
+      vote_average: 8.9,
+      popularity: 350,
+      genre_ids: [18, 80],
+    },
+    {
+      id: 66732,
+      name: 'Stranger Things',
+      first_air_date: '2016-07-15',
+      poster_path: '/stranger-things.jpg',
+      backdrop_path: null,
+      overview: 'Children uncover a small town secret.',
+      vote_average: 8.7,
+      popularity: 320,
+      genre_ids: [878, 18],
+    },
+  ],
+};
+
 const popularPayload = {
   page: 1,
   total_pages: 3,
@@ -279,6 +353,161 @@ describe('TmdbMovieRepository popular movies', () => {
   });
 });
 
+describe('TmdbMovieRepository catalog categories', () => {
+  it('discovers animation by TMDB genre 16 and maps page metadata', async () => {
+    const fetchMock = createFetchMock((url) => {
+      if (url.pathname === '/3/discover/movie') return jsonResponse(animationPayload);
+      if (url.pathname === '/3/genre/movie/list') return jsonResponse(animationGenreListBody);
+      if (url.pathname === '/3/movie/129') {
+        return jsonResponse({
+          id: 129,
+          title: 'Spirited Away',
+          runtime: 125,
+          genres: [
+            { id: 16, name: 'Animation' },
+            { id: 14, name: 'Fantasy' },
+          ],
+        });
+      }
+      if (url.pathname === '/3/movie/862') {
+        return jsonResponse({
+          id: 862,
+          title: 'Toy Story',
+          runtime: 81,
+          genres: [{ id: 16, name: 'Animation' }],
+        });
+      }
+      return jsonResponse({ status_message: 'Not found' }, 404);
+    });
+    const repository = new TmdbMovieRepository({ apiKey: 'test-key', fetch: fetchMock });
+
+    const result = await repository.listMovies(2, 'animation');
+
+    expect(result).toEqual({
+      page: 2,
+      totalPages: 5,
+      movies: [
+        {
+          id: 129,
+          title: 'Spirited Away',
+          releaseYear: 2001,
+          posterUrl: 'https://image.tmdb.org/t/p/w500/spirited-away.jpg',
+          backdropUrl: null,
+          overview: 'A young girl enters a world of spirits.',
+          rating: 8.5,
+          releaseDate: '2001-07-20',
+          popularity: 790,
+          genres: ['Animation', 'Fantasy'],
+          runtime: 125,
+        },
+        {
+          id: 862,
+          title: 'Toy Story',
+          releaseYear: 1995,
+          posterUrl: 'https://image.tmdb.org/t/p/w500/toy-story.jpg',
+          backdropUrl: null,
+          overview: 'A cowboy and a space toy become friends.',
+          rating: 8,
+          releaseDate: '1995-11-22',
+          popularity: 470,
+          genres: ['Animation'],
+          runtime: 81,
+        },
+      ],
+    });
+
+    const requestedPaths = fetchMock.mock.calls.map(
+      ([input]) => new URL(String(input)).pathname,
+    );
+    expect(requestedPaths).toContain('/3/discover/movie');
+    expect(requestedPaths).not.toContain('/3/movie/popular');
+
+    const discoverCall = fetchMock.mock.calls
+      .map(([input]) => new URL(String(input)))
+      .find((url) => url.pathname === '/3/discover/movie');
+    expect(discoverCall?.searchParams.get('with_genres')).toBe('16');
+    expect(discoverCall?.searchParams.get('sort_by')).toBe('popularity.desc');
+    expect(discoverCall?.searchParams.get('page')).toBe('2');
+  });
+
+  it('lists series from /tv/popular and maps TV fields with a media type', async () => {
+    const fetchMock = createFetchMock((url) => {
+      if (url.pathname === '/3/tv/popular') return jsonResponse(tvPopularPayload);
+      if (url.pathname === '/3/genre/tv/list') return jsonResponse(tvGenreListBody);
+      if (url.pathname === '/3/tv/1396') {
+        return jsonResponse({
+          id: 1396,
+          name: 'Breaking Bad',
+          first_air_date: '2008-01-20',
+          episode_run_time: [49],
+          genres: [
+            { id: 18, name: 'Drama' },
+            { id: 80, name: 'Crime' },
+          ],
+        });
+      }
+      if (url.pathname === '/3/tv/66732') {
+        return jsonResponse({
+          id: 66732,
+          name: 'Stranger Things',
+          first_air_date: '2016-07-15',
+          episode_run_time: [51],
+          genres: [
+            { id: 878, name: 'Science Fiction' },
+            { id: 18, name: 'Drama' },
+          ],
+        });
+      }
+      return jsonResponse({ status_message: 'Not found' }, 404);
+    });
+    const repository = new TmdbMovieRepository({ apiKey: 'test-key', fetch: fetchMock });
+
+    const result = await repository.listMovies(1, 'series');
+
+    expect(result).toEqual({
+      page: 1,
+      totalPages: 4,
+      movies: [
+        {
+          id: 1396,
+          mediaType: 'tv',
+          title: 'Breaking Bad',
+          releaseYear: 2008,
+          posterUrl: 'https://image.tmdb.org/t/p/w500/breaking-bad.jpg',
+          backdropUrl: null,
+          overview: 'A chemistry teacher turns to making meth.',
+          rating: 8.9,
+          releaseDate: '2008-01-20',
+          popularity: 350,
+          genres: ['Drama', 'Crime'],
+          runtime: 49,
+        },
+        {
+          id: 66732,
+          mediaType: 'tv',
+          title: 'Stranger Things',
+          releaseYear: 2016,
+          posterUrl: 'https://image.tmdb.org/t/p/w500/stranger-things.jpg',
+          backdropUrl: null,
+          overview: 'Children uncover a small town secret.',
+          rating: 8.7,
+          releaseDate: '2016-07-15',
+          popularity: 320,
+          genres: ['Science Fiction', 'Drama'],
+          runtime: 51,
+        },
+      ],
+    });
+
+    const requestedPaths = fetchMock.mock.calls.map(
+      ([input]) => new URL(String(input)).pathname,
+    );
+    expect(requestedPaths).toContain('/3/tv/popular');
+    expect(requestedPaths).toContain('/3/genre/tv/list');
+    expect(requestedPaths).not.toContain('/3/movie/popular');
+  });
+});
+
 describe('TmdbMovieRepository release years', () => {
   it('collects the actual years from the popular catalog, newest first, and caches them', async () => {
     const fetchMock = createFetchMock((url) => {
@@ -448,6 +677,160 @@ describe('TmdbMovieRepository search', () => {
   });
 });
 
+describe('TmdbMovieRepository category search', () => {
+  it('filters animation search results that are not tagged as Animation', async () => {
+    const fetchMock = createFetchMock((url) => {
+      if (url.pathname === '/3/genre/movie/list') return jsonResponse(animationGenreListBody);
+      if (url.pathname === '/3/search/movie') {
+        return jsonResponse({
+          page: 3,
+          total_pages: 6,
+          results: [
+            {
+              id: 129,
+              title: 'Spirited Away',
+              release_date: '2001-07-20',
+              poster_path: '/spirited-away.jpg',
+              backdrop_path: null,
+              overview: 'A young girl enters a world of spirits.',
+              vote_average: 8.5,
+              popularity: 790,
+              genre_ids: [16, 14],
+            },
+            {
+              id: 155,
+              title: 'The Dark Knight',
+              release_date: '2008-07-16',
+              genre_ids: [18, 80],
+            },
+          ],
+        });
+      }
+      if (url.pathname === '/3/movie/129') {
+        return jsonResponse({
+          id: 129,
+          title: 'Spirited Away',
+          runtime: 125,
+          genres: [{ id: 16, name: 'Animation' }],
+        });
+      }
+      return jsonResponse({ status_message: 'Not found' }, 404);
+    });
+    const repository = new TmdbMovieRepository({ apiKey: 'test-key', fetch: fetchMock });
+
+    const result = await repository.searchMovies('Spirited', 3, 'animation');
+
+    expect(result).toEqual({
+      page: 3,
+      totalPages: 6,
+      movies: [
+        {
+          id: 129,
+          title: 'Spirited Away',
+          releaseYear: 2001,
+          posterUrl: 'https://image.tmdb.org/t/p/w500/spirited-away.jpg',
+          backdropUrl: null,
+          overview: 'A young girl enters a world of spirits.',
+          rating: 8.5,
+          releaseDate: '2001-07-20',
+          popularity: 790,
+          genres: ['Animation'],
+          runtime: 125,
+        },
+      ],
+    });
+
+    const requestedPaths = fetchMock.mock.calls.map(
+      ([input]) => new URL(String(input)).pathname,
+    );
+    expect(requestedPaths).toContain('/3/search/movie');
+    expect(requestedPaths).not.toContain('/3/search/tv');
+    expect(requestedPaths).not.toContain('/3/movie/155');
+
+    const searchCall = fetchMock.mock.calls
+      .map(([input]) => new URL(String(input)))
+      .find((url) => url.pathname === '/3/search/movie');
+    expect(searchCall?.searchParams.get('query')).toBe('Spirited');
+    expect(searchCall?.searchParams.get('page')).toBe('3');
+    expect(searchCall?.searchParams.get('include_adult')).toBe('false');
+    expect(searchCall?.searchParams.has('with_genres')).toBe(false);
+  });
+
+  it('searches TV titles through /search/tv for the series category', async () => {
+    const fetchMock = createFetchMock((url) => {
+      if (url.pathname === '/3/genre/tv/list') return jsonResponse(tvGenreListBody);
+      if (url.pathname === '/3/search/tv') {
+        return jsonResponse({
+          page: 2,
+          total_pages: 4,
+          results: [
+            {
+              id: 1396,
+              name: 'Breaking Bad',
+              first_air_date: '2008-01-20',
+              poster_path: '/breaking-bad.jpg',
+              backdrop_path: null,
+              overview: 'A chemistry teacher turns to making meth.',
+              vote_average: 8.9,
+              popularity: 350,
+              genre_ids: [18, 80],
+            },
+          ],
+        });
+      }
+      if (url.pathname === '/3/tv/1396') {
+        return jsonResponse({
+          id: 1396,
+          name: 'Breaking Bad',
+          first_air_date: '2008-01-20',
+          episode_run_time: [49],
+          genres: [
+            { id: 18, name: 'Drama' },
+            { id: 80, name: 'Crime' },
+          ],
+        });
+      }
+      return jsonResponse({ status_message: 'Not found' }, 404);
+    });
+    const repository = new TmdbMovieRepository({ apiKey: 'test-key', fetch: fetchMock });
+
+    const result = await repository.searchMovies('  Breaking  ', 2, 'series');
+
+    expect(result).toEqual({
+      page: 2,
+      totalPages: 4,
+      movies: [
+        {
+          id: 1396,
+          mediaType: 'tv',
+          title: 'Breaking Bad',
+          releaseYear: 2008,
+          posterUrl: 'https://image.tmdb.org/t/p/w500/breaking-bad.jpg',
+          backdropUrl: null,
+          overview: 'A chemistry teacher turns to making meth.',
+          rating: 8.9,
+          releaseDate: '2008-01-20',
+          popularity: 350,
+          genres: ['Drama', 'Crime'],
+          runtime: 49,
+        },
+      ],
+    });
+
+    const requestedPaths = fetchMock.mock.calls.map(
+      ([input]) => new URL(String(input)).pathname,
+    );
+    expect(requestedPaths).toContain('/3/search/tv');
+    expect(requestedPaths).not.toContain('/3/search/movie');
+
+    const searchCall = fetchMock.mock.calls
+      .map(([input]) => new URL(String(input)))
+      .find((url) => url.pathname === '/3/search/tv');
+    expect(searchCall?.searchParams.get('query')).toBe('Breaking');
+    expect(searchCall?.searchParams.get('page')).toBe('2');
+  });
+});
+
 describe('TmdbMovieRepository movie details', () => {
   it('maps details including genres, runtime, director, countries and the first five cast members', async () => {
     const fetchMock = createFetchMock((url) => {
@@ -596,6 +979,100 @@ describe('TmdbMovieRepository movie details', () => {
     const repository = new TmdbMovieRepository({ apiKey: 'test-key', fetch: fetchMock });
 
     await expect(repository.getMovieById(999999)).resolves.toBeNull();
+  });
+
+  it('loads TV details and videos from the TV endpoints', async () => {
+    const fetchMock = createFetchMock((url) => {
+      if (url.pathname === '/3/tv/66732/videos') {
+        return jsonResponse({
+          id: 66732,
+          results: [
+            {
+              id: 'st-trailer',
+              key: 'stranger-things-trailer',
+              name: 'Official Trailer',
+              site: 'YouTube',
+              type: 'Trailer',
+              official: true,
+              published_at: '2020-01-01T00:00:00.000Z',
+            },
+          ],
+        });
+      }
+      if (url.pathname !== '/3/tv/66732') return jsonResponse({ status_message: 'Not found' }, 404);
+
+      return jsonResponse({
+        id: 66732,
+        name: 'Stranger Things',
+        first_air_date: '2016-07-15',
+        poster_path: '/stranger-things.jpg',
+        backdrop_path: '/stranger-things-backdrop.jpg',
+        overview: 'Children uncover a small town secret.',
+        vote_average: 8.7,
+        popularity: 320,
+        episode_run_time: [51],
+        production_countries: [
+          { iso_3166_1: 'US', name: 'United States of America' },
+        ],
+        genres: [
+          { id: 878, name: 'Science Fiction' },
+          { id: 18, name: 'Drama' },
+        ],
+        credits: {
+          crew: [
+            { id: 1, name: 'Matt Duffer', job: 'Director' },
+            { id: 2, name: 'Ross Duffer', job: 'Director' },
+          ],
+          cast: [
+            { id: 1, name: 'Millie Bobby Brown', order: 0 },
+            { id: 2, name: 'Finn Wolfhard', order: 1 },
+          ],
+        },
+      });
+    });
+    const repository = new TmdbMovieRepository({ apiKey: 'test-key', fetch: fetchMock });
+
+    const movie = await repository.getMovieById(66732, 'tv');
+
+    expect(movie).toEqual({
+      id: 66732,
+      mediaType: 'tv',
+      title: 'Stranger Things',
+      releaseYear: 2016,
+      posterUrl: 'https://image.tmdb.org/t/p/w500/stranger-things.jpg',
+      backdropUrl: 'https://image.tmdb.org/t/p/w1280/stranger-things-backdrop.jpg',
+      overview: 'Children uncover a small town secret.',
+      rating: 8.7,
+      releaseDate: '2016-07-15',
+      popularity: 320,
+      productionCountries: ['United States of America'],
+      genres: ['Science Fiction', 'Drama'],
+      runtime: 51,
+      director: 'Matt Duffer, Ross Duffer',
+      cast: ['Millie Bobby Brown', 'Finn Wolfhard'],
+      videos: [
+        {
+          id: 'st-trailer',
+          key: 'stranger-things-trailer',
+          name: 'Official Trailer',
+          site: 'YouTube',
+          type: 'Trailer',
+          official: true,
+          publishedAt: '2020-01-01T00:00:00.000Z',
+        },
+      ],
+    });
+
+    const requestedPaths = fetchMock.mock.calls.map(
+      ([input]) => new URL(String(input)).pathname,
+    );
+    expect(requestedPaths).toEqual(['/3/tv/66732', '/3/tv/66732/videos']);
+    expect(requestedPaths).not.toContain('/3/movie/66732');
+
+    const detailsCall = fetchMock.mock.calls
+      .map(([input]) => new URL(String(input)))
+      .find((url) => url.pathname === '/3/tv/66732');
+    expect(detailsCall?.searchParams.get('append_to_response')).toBe('credits');
   });
 
   it('returns null for invalid ids without calling TMDB', async () => {

@@ -34,6 +34,17 @@
   ::selection {
     @apply bg-accent/30 text-ink;
   }
+
+  /* Every interactive control behaves like a pointer target; plain text does
+     not. Disabled buttons keep their not-allowed cursor from Tailwind. */
+  button:not(:disabled),
+  select:not(:disabled),
+  option,
+  a[href],
+  summary,
+  [role='button']:not([aria-disabled='true']) {
+    cursor: pointer;
+  }
 }
 
 /* Two transparent range inputs share one track to form a dual-handle slider.

@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App.tsx';
 
 const movies = [
@@ -36,6 +36,11 @@ function jsonResponse(body: unknown, status = 200): Response {
     headers: { 'Content-Type': 'application/json' },
   });
 }
+
+beforeEach(() => {
+  // Keep the featured pick stable unless a test explicitly changes the seed.
+  vi.spyOn(Math, 'random').mockReturnValue(0);
+});
 
 describe('App', () => {
   it('shows a loading state while movies are being fetched', () => {
@@ -1195,5 +1200,172 @@ describe('App filters and sorting', () => {
     expect(screen.getByLabelText('Search by title')).toHaveValue('a');
     expect(screen.getByLabelText('From year')).toHaveValue(2022);
     expect(screen.getByLabelText('Genre')).toHaveValue('Action');
+  });
+});
+
+describe('App sections and mobile layout', () => {
+  const featuredCatalog = [
+    {
+      id: 1,
+      title: 'First Feature',
+      releaseYear: 2001,
+      posterUrl: null,
+      backdropUrl: 'https://example.com/first-backdrop.jpg',
+      overview: 'The first featured movie.',
+      rating: 8.1,
+    },
+    {
+      id: 2,
+      title: 'Second Feature',
+      releaseYear: 2002,
+      posterUrl: null,
+      backdropUrl: 'https://example.com/second-backdrop.jpg',
+      overview: 'The second featured movie.',
+      rating: 8.2,
+    },
+    {
+      id: 3,
+      title: 'Third Feature',
+      releaseYear: 2003,
+      posterUrl: null,
+      backdropUrl: 'https://example.com/third-backdrop.jpg',
+      overview: 'The third featured movie.',
+      rating: 8.3,
+    },
+  ];
+
+  const animatedMovie = {
+    id: 129,
+    title: 'Spirited Away',
+    releaseYear: 2001,
+    posterUrl: null,
+    overview: 'A young girl enters a world of spirits.',
+    rating: 8.5,
+    genres: ['Animation', 'Fantasy'],
+  };
+
+  const tvShow = {
+    id: 1396,
+    mediaType: 'tv' as const,
+    title: 'Breaking Bad',
+    releaseYear: 2008,
+    posterUrl: null,
+    overview: 'A chemistry teacher turns to making meth.',
+    rating: 8.9,
+    runtime: 49,
+  };
+
+  function catalogFetch() {
+    return vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url === '/api/movies/countries') return Promise.resolve(jsonResponse({ countries: [] }));
+      if (url === '/api/movies?category=animation') {
+        return Promise.resolve(jsonResponse({ movies: [animatedMovie], totalPages: 1 }));
+      }
+      if (url === '/api/movies?category=series') {
+        return Promise.resolve(jsonResponse({ movies: [tvShow], totalPages: 1 }));
+      }
+      if (url.startsWith('/api/movies/')) {
+        const id = Number(url.split('/').pop());
+        const movie = featuredCatalog.find((candidate) => candidate.id === id) ?? movies[0];
+        return Promise.resolve(jsonResponse({ movie }));
+      }
+      if (url === '/api/tv/1396') return Promise.resolve(jsonResponse({ movie: tvShow }));
+      if (url === '/api/movies' || url.startsWith('/api/movies?')) {
+        return Promise.resolve(jsonResponse({ movies: featuredCatalog, totalPages: 1 }));
+      }
+      return Promise.resolve(jsonResponse({ error: 'Not found' }, 404));
+    });
+  }
+
+  it('picks a new random featured movie when Home opens again', async () => {
+    const fetchMock = catalogFetch();
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<App />);
+
+    const featured = await screen.findByRole('region', { name: 'Featured movie' });
+    expect(within(featured).getByText('First Feature')).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith('/api/movies', expect.anything());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Series section' }));
+    expect(await screen.findByRole('heading', { name: 'Series', level: 1 })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Featured movie' })).not.toBeInTheDocument();
+
+    vi.mocked(Math.random).mockReturnValueOnce(0.99);
+    fireEvent.click(screen.getByRole('button', { name: 'Home section' }));
+
+    const nextFeatured = await screen.findByRole('region', { name: 'Featured movie' });
+    expect(within(nextFeatured).getByText('Third Feature')).toBeInTheDocument();
+  });
+
+  it('opens the Animation and Series sections with category requests and TV details', async () => {
+    const fetchMock = catalogFetch();
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<App />);
+    await screen.findByRole('heading', { name: 'First Feature' });
+
+    const animationButton = screen.getByRole('button', { name: 'Animation section' });
+    fireEvent.click(animationButton);
+
+    expect(await screen.findByRole('heading', { name: 'Animation', level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Spirited Away', level: 3 })).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith('/api/movies?category=animation', expect.anything());
+    expect(animationButton).toHaveAttribute('aria-current', 'page');
+
+    const seriesButton = screen.getByRole('button', { name: 'Series section' });
+    fireEvent.click(seriesButton);
+
+    expect(await screen.findByRole('heading', { name: 'Breaking Bad', level: 3 })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'TV Shows', level: 2 })).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith('/api/movies?category=series', expect.anything());
+
+    fireEvent.click(screen.getByRole('button', { name: 'View details for Breaking Bad' }));
+
+    expect(await screen.findByRole('heading', { name: 'Breaking Bad', level: 2 })).toBeInTheDocument();
+    expect(screen.getByText('TV details')).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith('/api/tv/1396', expect.anything());
+    expect(fetchMock).not.toHaveBeenCalledWith('/api/movies/1396', expect.anything());
+  });
+
+  it('opens the Library section and switches between its tabs', async () => {
+    mockMoviesFetch(jsonResponse({ movies }));
+    render(<App />);
+    await screen.findByRole('heading', { name: 'The Matrix' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Library section' }));
+
+    expect(await screen.findByRole('heading', { name: 'Watchlist', level: 2 })).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'Library sections' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Watched tab' }));
+    expect(screen.getByRole('heading', { name: 'Watched', level: 2 })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Library section' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+  });
+
+  it('opens and closes the compact mobile filter panel', async () => {
+    mockMoviesFetch(jsonResponse({ movies }));
+    render(<App />);
+    await screen.findByRole('heading', { name: 'The Matrix' });
+
+    const toggle = screen.getByRole('button', { name: 'Filters' });
+    const panel = document.getElementById('movie-filters');
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(panel).toHaveClass('hidden');
+
+    fireEvent.click(toggle);
+
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(panel).toHaveClass('block');
+    expect(screen.getByLabelText('Genre')).toBeInTheDocument();
+    expect(screen.getByLabelText('Sort by')).toBeInTheDocument();
+
+    fireEvent.click(toggle);
+
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(panel).toHaveClass('hidden');
   });
 });

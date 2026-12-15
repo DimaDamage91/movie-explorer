@@ -62,15 +62,29 @@ export function saveWatched(entries: WatchedEntry[]): void {
   window.localStorage.setItem(WATCHED_STORAGE_KEY, JSON.stringify(entries));
 }
 
-export function isWatched(entries: WatchedEntry[], movieId: number): boolean {
-  return entries.some((entry) => entry.movieId === movieId);
+export function isWatched(
+  entries: WatchedEntry[],
+  movieId: number,
+  mediaType?: MediaType,
+): boolean {
+  return entries.some(
+    (entry) =>
+      entry.movieId === movieId && (entry.movie.mediaType ?? 'movie') === (mediaType ?? 'movie'),
+  );
 }
 
 export function addWatched(entries: WatchedEntry[], movie: Movie, watchedAt: string): WatchedEntry[] {
-  if (isWatched(entries, movie.id)) return entries;
+  if (isWatched(entries, movie.id, movie.mediaType)) return entries;
   return [...entries, { movieId: movie.id, watchedAt, movie }];
 }
 
-export function removeWatched(entries: WatchedEntry[], movieId: number): WatchedEntry[] {
-  return entries.filter((entry) => entry.movieId !== movieId);
+export function removeWatched(
+  entries: WatchedEntry[],
+  movieId: number,
+  mediaType?: MediaType,
+): WatchedEntry[] {
+  return entries.filter(
+    (entry) =>
+      entry.movieId !== movieId || (entry.movie.mediaType ?? 'movie') !== (mediaType ?? 'movie'),
+  );
 }

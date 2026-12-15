@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { MovieService } from './movieService.ts';
 import type { MovieRepository } from './movieRepository.ts';
-import type { Movie, MoviePage } from './types.ts';
+import type { CatalogCategory, MediaType, Movie, MoviePage } from './types.ts';
 
 const movie: Movie = {
   id: 1,
@@ -18,11 +18,15 @@ function pageResult(page = 1, movies: Movie[] = [movie]): MoviePage {
 }
 
 function createRepository() {
-  const listMovies = vi.fn<(page?: number) => Promise<MoviePage>>(async () => pageResult());
-  const searchMovies = vi.fn<(query: string, page?: number) => Promise<MoviePage>>(async () =>
-    pageResult(),
-  );
-  const getMovieById = vi.fn<(id: number) => Promise<Movie | null>>(async () => movie);
+  const listMovies = vi.fn<
+    (page?: number, category?: CatalogCategory) => Promise<MoviePage>
+  >(async () => pageResult());
+  const searchMovies = vi.fn<
+    (query: string, page?: number, category?: CatalogCategory) => Promise<MoviePage>
+  >(async () => pageResult());
+  const getMovieById = vi.fn<
+    (id: number, mediaType?: MediaType) => Promise<Movie | null>
+  >(async () => movie);
   const listReleaseYears = vi.fn<() => Promise<number[]>>(async () => [2024, 2020]);
   const listProductionCountries = vi.fn<() => Promise<string[]>>(async () => [
     'Japan',
@@ -53,7 +57,7 @@ describe('MovieService', () => {
     const service = new MovieService(repository);
 
     await expect(service.listMovies()).resolves.toEqual(pageResult());
-    expect(listMovies).toHaveBeenCalledWith(1);
+    expect(listMovies).toHaveBeenCalledWith(1, 'movies');
   });
 
   it('passes the requested page to the repository', async () => {
@@ -62,7 +66,7 @@ describe('MovieService', () => {
 
     await service.listMovies(undefined, 4);
 
-    expect(listMovies).toHaveBeenCalledWith(4);
+    expect(listMovies).toHaveBeenCalledWith(4, 'movies');
   });
 
   it('uses the repository search for a trimmed, non-empty query', async () => {
@@ -70,7 +74,7 @@ describe('MovieService', () => {
     const service = new MovieService(repository);
 
     await expect(service.listMovies('  MATRIX ', 2)).resolves.toEqual(pageResult());
-    expect(searchMovies).toHaveBeenCalledWith('MATRIX', 2);
+    expect(searchMovies).toHaveBeenCalledWith('MATRIX', 2, 'movies');
   });
 
   it('treats a blank search term as no search', async () => {
@@ -79,7 +83,7 @@ describe('MovieService', () => {
 
     await service.listMovies('   ', 2);
 
-    expect(listMovies).toHaveBeenCalledWith(2);
+    expect(listMovies).toHaveBeenCalledWith(2, 'movies');
     expect(searchMovies).not.toHaveBeenCalled();
   });
 
@@ -89,7 +93,18 @@ describe('MovieService', () => {
 
     await service.listMovies(undefined, 0);
 
-    expect(listMovies).toHaveBeenCalledWith(1);
+    expect(listMovies).toHaveBeenCalledWith(1, 'movies');
+  });
+
+  it('passes the selected category through to the repository', async () => {
+    const { repository, listMovies, searchMovies } = createRepository();
+    const service = new MovieService(repository);
+
+    await service.listMovies(undefined, 2, 'series');
+    await service.listMovies('Matrix', 3, 'animation');
+
+    expect(listMovies).toHaveBeenCalledWith(2, 'series');
+    expect(searchMovies).toHaveBeenCalledWith('Matrix', 3, 'animation');
   });
 });
 
@@ -99,7 +114,15 @@ describe('MovieService getMovieById', () => {
     const service = new MovieService(repository);
 
     await expect(service.getMovieById(1)).resolves.toEqual(movie);
-    expect(getMovieById).toHaveBeenCalledWith(1);
+    expect(getMovieById).toHaveBeenCalledWith(1, 'movie');
+  });
+
+  it('passes the tv media type through to the repository', async () => {
+    const { repository, getMovieById } = createRepository();
+    const service = new MovieService(repository);
+
+    await expect(service.getMovieById(1396, 'tv')).resolves.toEqual(movie);
+    expect(getMovieById).toHaveBeenCalledWith(1396, 'tv');
   });
 
   it('returns null for invalid ids without calling the repository', async () => {

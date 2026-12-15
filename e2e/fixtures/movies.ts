@@ -21,6 +21,25 @@ export interface TmdbFixtureMovie {
   cast?: string[];
 }
 
+// TV responses use name/first_air_date/episode_run_time instead of the movie
+// fields, and created_by where movie credits have a Director crew member.
+export interface TmdbFixtureTv {
+  id: number;
+  name: string;
+  first_air_date: string;
+  episode_run_time: number[];
+  poster_path: string | null;
+  backdrop_path: string | null;
+  overview: string;
+  vote_average: number;
+  popularity: number;
+  genres: { id: number; name: string }[];
+  productionCountries?: string[];
+  trailerKey?: string | null;
+  createdBy?: string[];
+  cast?: string[];
+}
+
 export const fixtureMovies: TmdbFixtureMovie[] = [
   {
     id: 278,
@@ -330,5 +349,67 @@ export const fixtureMovies: TmdbFixtureMovie[] = [
     popularity: 70,
     runtime: 114,
     genres: [{ id: 35, name: 'Comedy' }],
+  },
+];
+
+// TMDB's /discover/movie?with_genres=16 catalog. It reuses the animated movies
+// from the popular fixtures and adds one more so the Animation section has its
+// own, clearly animated page.
+export const animationFixtureMovies: TmdbFixtureMovie[] = [
+  ...fixtureMovies.filter((movie) => movie.genres.some((genre) => genre.id === 16)),
+  {
+    id: 12,
+    title: 'Up',
+    release_date: '2009-05-29',
+    poster_path: '/posters/12.jpg',
+    backdrop_path: '/backdrops/12.jpg',
+    overview: 'An elderly widower floats away on a balloon adventure.',
+    vote_average: 8.3,
+    popularity: 200,
+    runtime: 96,
+    genres: [{ id: 16, name: 'Animation' }, { id: 12, name: 'Adventure' }],
+    productionCountries: ['United States of America'],
+    trailerKey: 'up-trailer',
+  },
+].sort((left, right) => right.popularity - left.popularity);
+
+// TV ids are deliberately different from every movie id above, even though
+// real TMDB movie and tv ids can overlap.
+export const fixtureTvShows: TmdbFixtureTv[] = [
+  {
+    id: 1396,
+    name: 'Breaking Bad',
+    first_air_date: '2008-01-20',
+    episode_run_time: [49],
+    poster_path: '/posters/tv-1396.jpg',
+    backdrop_path: '/backdrops/tv-1396.jpg',
+    overview: 'A chemistry teacher turns to making meth after a diagnosis.',
+    vote_average: 8.9,
+    popularity: 350,
+    genres: [{ id: 18, name: 'Drama' }, { id: 80, name: 'Crime' }],
+    productionCountries: ['United States of America'],
+    trailerKey: 'breaking-bad-trailer',
+    createdBy: ['Vince Gilligan'],
+    cast: ['Bryan Cranston', 'Aaron Paul', 'Anna Gunn', 'Bob Odenkirk', 'Dean Norris'],
+  },
+  {
+    id: 66732,
+    name: 'Stranger Things',
+    first_air_date: '2016-07-15',
+    episode_run_time: [51],
+    poster_path: '/posters/tv-66732.jpg',
+    backdrop_path: '/backdrops/tv-66732.jpg',
+    overview: 'Children uncover a secret in their small town.',
+    vote_average: 8.7,
+    popularity: 320,
+    genres: [
+      { id: 878, name: 'Science Fiction' },
+      { id: 18, name: 'Drama' },
+      { id: 14, name: 'Fantasy' },
+    ],
+    productionCountries: ['United States of America'],
+    trailerKey: 'stranger-things-trailer',
+    createdBy: ['Matt Duffer', 'Ross Duffer'],
+    cast: ['Millie Bobby Brown', 'Finn Wolfhard', 'Winona Ryder', 'David Harbour', 'Joe Keery'],
   },
 ];
