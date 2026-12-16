@@ -37,6 +37,19 @@ test('filter options come from metadata endpoints and clear resets them', async 
   await page.goto('/');
   await openFilters(page);
 
+  // Every dropdown uses the same inset arrow: 6px from the right edge.
+  const dropdownStyles = await page.locator('select').evaluateAll((selects) =>
+    selects.map((select) => ({
+      image: getComputedStyle(select).backgroundImage,
+      position: getComputedStyle(select).backgroundPosition,
+    })),
+  );
+  expect(dropdownStyles).toHaveLength(4);
+  for (const style of dropdownStyles) {
+    expect(style.image).toContain('svg');
+    expect(style.position).toContain('6px');
+  }
+
   const countriesBody = await (await countriesPromise).json();
   expect(countriesBody.countries).toEqual(
     expect.arrayContaining([

@@ -1430,6 +1430,7 @@ describe('App sections and mobile layout', () => {
     expect(fetchMock).toHaveBeenCalledWith('/api/movies', expect.anything());
 
     fireEvent.click(screen.getByRole('button', { name: 'Series section' }));
+    expect(await screen.findByText('Popular Series')).toBeInTheDocument();
     expect(await screen.findByRole('heading', { name: 'Series', level: 2 })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Featured movie' })).not.toBeInTheDocument();
 
@@ -1542,6 +1543,7 @@ describe('App sections and mobile layout', () => {
     expect(await screen.findByRole('region', { name: 'Featured movie' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Series section' }));
+    expect(await screen.findByText('Popular Series')).toBeInTheDocument();
     expect(await screen.findByRole('heading', { name: 'Series', level: 2 })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Featured movie' })).not.toBeInTheDocument();
 
@@ -1596,5 +1598,9 @@ describe('App sections and mobile layout', () => {
 
     fireEvent.click(toggle);
     expect(screen.getByLabelText('Genre')).toHaveValue('Action');
+
+    for (const select of screen.getAllByRole('combobox')) {
+      expect(select).toHaveClass('dropdown-select');
+    }
   });
 });

@@ -46,7 +46,7 @@ const FILTER_LABEL =
   'flex flex-col gap-1 text-[0.7rem] font-semibold tracking-[0.15em] text-muted uppercase';
 const FILTER_GROUP_LABEL = 'text-[0.7rem] font-semibold tracking-[0.15em] text-muted uppercase';
 const FILTER_INPUT = `rounded-lg border border-line bg-card px-2 py-1.5 text-sm font-medium text-ink transition duration-200 hover:border-accent/50 focus:border-accent focus:outline-none ${FOCUS_RING}`;
-const FILTER_SELECT = `rounded-lg border border-line bg-card px-3 py-1.5 text-sm font-medium text-ink transition duration-200 hover:border-accent/50 focus:border-accent focus:outline-none ${FOCUS_RING}`;
+const FILTER_SELECT = `dropdown-select rounded-lg border border-line bg-card px-3 py-1.5 text-sm font-medium text-ink transition duration-200 hover:border-accent/50 focus:border-accent focus:outline-none ${FOCUS_RING}`;
 // Phones use two readable cards per row; tablets get three roomier cards, while
 // the desktop grid and its gaps stay unchanged from 1024px upwards.
 const MOVIE_GRID =
@@ -1596,6 +1596,7 @@ export default function App() {
       : undefined;
 
   const showSearch = selectedMedia === null && view === 'movies';
+  const isHomeCatalog = section === 'home';
   const catalogCopy = sectionCopy(section);
   const detailsMovie =
     movieDetailsStatus.state === 'ready' ? movieDetailsStatus.movie : undefined;
@@ -1821,7 +1822,7 @@ export default function App() {
                     id="filter-country"
                     value={countryFilter}
                     onChange={(event) => handleCountryChange(event.target.value)}
-                    className="h-10 w-full min-w-0 border-0 bg-card px-3 py-2 text-sm font-medium text-ink focus:outline-none focus:ring-2 focus:ring-inset focus:ring-accent/50"
+                    className="dropdown-select h-10 w-full min-w-0 border-0 bg-card px-3 py-2 text-sm font-medium text-ink focus:outline-none focus:ring-2 focus:ring-inset focus:ring-accent/50"
                   >
                     <option value={ALL_FILTER}>All countries</option>
                     {visibleCountryOptions.map((country) => (
@@ -1892,10 +1893,16 @@ export default function App() {
                 />
               )}
 
-              <section aria-labelledby="movies-heading" className="mt-12">
+              <section
+                aria-labelledby="movies-heading"
+                className={isHomeCatalog ? 'mt-12' : 'mt-9'}
+              >
                 <div className="flex flex-wrap items-end justify-between gap-3">
                   <div>
-                    <h2 id="movies-heading" className="text-xl font-semibold tracking-tight text-ink">
+                    <h2
+                      id="movies-heading"
+                      className={`${isHomeCatalog ? 'text-xl' : 'text-2xl'} font-semibold tracking-tight text-ink`}
+                    >
                       {catalogCopy.heading}
                     </h2>
                     <p className="mt-1 text-sm text-muted">
@@ -1904,7 +1911,7 @@ export default function App() {
                         : section === 'animation'
                           ? 'Popular animated movies'
                           : section === 'series'
-                            ? 'Popular TV shows'
+                            ? 'Popular Series'
                             : 'Popular right now'}
                     </p>
                   </div>
