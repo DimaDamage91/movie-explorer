@@ -166,6 +166,10 @@ function installFetchMock(options: {
   return fetchMock;
 }
 
+function openFilters() {
+  fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
+}
+
 function mockMoviesFetch(response: Response | Promise<Response> | (() => Response | Promise<Response>)) {
   const fetchMock = vi.fn((input: RequestInfo | URL) => {
     const url = parseUrl(input);
@@ -1041,6 +1045,7 @@ describe('App filters and sorting', () => {
     });
     render(<App />);
     await screen.findByRole('heading', { name: 'Alpha Action' });
+    openFilters();
     return fetchMock;
   }
 
@@ -1425,7 +1430,7 @@ describe('App sections and mobile layout', () => {
     expect(fetchMock).toHaveBeenCalledWith('/api/movies', expect.anything());
 
     fireEvent.click(screen.getByRole('button', { name: 'Series section' }));
-    expect(await screen.findByRole('heading', { name: 'Series', level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Series', level: 2 })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Featured movie' })).not.toBeInTheDocument();
 
     vi.mocked(Math.random).mockReturnValueOnce(0.99);
@@ -1445,7 +1450,7 @@ describe('App sections and mobile layout', () => {
     const animationButton = screen.getByRole('button', { name: 'Animation section' });
     fireEvent.click(animationButton);
 
-    expect(await screen.findByRole('heading', { name: 'Animation', level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Animation', level: 2 })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Spirited Away', level: 3 })).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith('/api/movies?category=animation', expect.anything());
     expect(animationButton).toHaveAttribute('aria-current', 'page');
@@ -1454,7 +1459,7 @@ describe('App sections and mobile layout', () => {
     fireEvent.click(seriesButton);
 
     expect(await screen.findByRole('heading', { name: 'Breaking Bad', level: 3 })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'TV Shows', level: 2 })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Series', level: 2 })).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith('/api/movies?category=series', expect.anything());
 
     fireEvent.click(screen.getByRole('button', { name: 'View details for Breaking Bad' }));
@@ -1471,6 +1476,7 @@ describe('App sections and mobile layout', () => {
 
     render(<App />);
     await screen.findByRole('heading', { name: 'First Feature' });
+    openFilters();
 
     fireEvent.change(screen.getByLabelText('From year'), { target: { value: '2000' } });
     fireEvent.change(screen.getByLabelText('To year'), { target: { value: '2000' } });
@@ -1491,7 +1497,8 @@ describe('App sections and mobile layout', () => {
     const contentType = screen.getByLabelText('Content type');
     fireEvent.change(contentType, { target: { value: 'animation' } });
 
-    expect(await screen.findByRole('heading', { name: 'Animation', level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Animation', level: 2 })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Featured movie' })).not.toBeInTheDocument();
     await waitFor(() => {
       const last = fetchMock.mock.calls
         .map(([input]) => parseUrl(input as RequestInfo | URL))
@@ -1509,7 +1516,8 @@ describe('App sections and mobile layout', () => {
 
     fireEvent.change(contentType, { target: { value: 'series' } });
 
-    expect(await screen.findByRole('heading', { name: 'Series', level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Series', level: 2 })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Featured movie' })).not.toBeInTheDocument();
     await waitFor(() => {
       const last = fetchMock.mock.calls
         .map(([input]) => parseUrl(input as RequestInfo | URL))
@@ -1524,6 +1532,26 @@ describe('App sections and mobile layout', () => {
     expect(screen.getByLabelText('From year')).toHaveValue(2000);
     expect(screen.getByLabelText('To year')).toHaveValue(2000);
     expect(screen.getByLabelText('Sort by')).toHaveValue('title');
+  });
+
+  it('shows the featured trailer only while Home is selected', async () => {
+    const fetchMock = catalogFetch();
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<App />);
+    expect(await screen.findByRole('region', { name: 'Featured movie' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Series section' }));
+    expect(await screen.findByRole('heading', { name: 'Series', level: 2 })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Featured movie' })).not.toBeInTheDocument();
+
+    openFilters();
+    fireEvent.change(screen.getByLabelText('Content type'), { target: { value: 'movies' } });
+    expect(await screen.findByRole('heading', { name: 'Movies', level: 2 })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Featured movie' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Home section' }));
+    expect(await screen.findByRole('region', { name: 'Featured movie' })).toBeInTheDocument();
   });
 
   it('opens the Library section and switches between its tabs', async () => {
@@ -1560,9 +1588,13 @@ describe('App sections and mobile layout', () => {
     expect(screen.getByLabelText('Genre')).toBeInTheDocument();
     expect(screen.getByLabelText('Sort by')).toBeInTheDocument();
 
+    fireEvent.change(screen.getByLabelText('Genre'), { target: { value: 'Action' } });
     fireEvent.click(toggle);
 
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(panel).toHaveClass('hidden');
+
+    fireEvent.click(toggle);
+    expect(screen.getByLabelText('Genre')).toHaveValue('Action');
   });
 });

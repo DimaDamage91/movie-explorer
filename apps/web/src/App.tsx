@@ -978,18 +978,20 @@ interface SelectedMedia {
 }
 
 interface SectionCopy {
-  title: string;
+  // Only Home has a standalone page title. Catalog sections are identified by
+  // the descriptive heading below, so the category name is not repeated.
+  title?: string;
   heading: string;
 }
 
 function sectionCopy(section: Section): SectionCopy {
   switch (section) {
     case 'animation':
-      return { title: 'Animation', heading: 'Animation' };
+      return { heading: 'Animation' };
     case 'series':
-      return { title: 'Series', heading: 'TV Shows' };
+      return { heading: 'Series' };
     case 'movies':
-      return { title: 'Movies', heading: 'Movies' };
+      return { heading: 'Movies' };
     case 'home':
     default:
       return { title: 'Discover movies', heading: 'Movies' };
@@ -1374,6 +1376,9 @@ export default function App() {
   // Changing one filter restarts pagination so a later page is never combined
   // with a different set of Discover parameters.
   function restartCatalog() {
+    // The token guarantees a refetch even when the resolved query (and page)
+    // is unchanged, for example when returning Home from the Movies catalog.
+    setReloadToken((token) => token + 1);
     setMoviesStatus({ state: 'loading' });
     setMoviePage(1);
     setFeaturedSeed(Math.random());
@@ -1508,11 +1513,12 @@ export default function App() {
 
   // The desktop filter control shares catalog state with the mobile bottom
   // navigation, but deliberately keeps the current search, filters and sorting.
+  // Every choice leaves Home, so the featured trailer stays Home-only.
   function handleSelectCatalogType(nextCategory: CatalogCategory) {
     if (nextCategory === catalogCategory) return;
 
     setView('movies');
-    setSection(nextCategory === 'movies' ? 'home' : nextCategory);
+    setSection(nextCategory);
     setCatalogCategory(nextCategory);
     restartCatalog();
   }
@@ -1590,6 +1596,7 @@ export default function App() {
       : undefined;
 
   const showSearch = selectedMedia === null && view === 'movies';
+  const catalogCopy = sectionCopy(section);
   const detailsMovie =
     movieDetailsStatus.state === 'ready' ? movieDetailsStatus.movie : undefined;
   const trailerOptions = selectTrailerOptions(detailsMovie?.videos);
@@ -1720,7 +1727,7 @@ export default function App() {
       {showSearch && (
         <div className="border-b border-line/70 bg-graphite-deep/60">
           <div className="mx-auto max-w-7xl px-4 py-4 sm:px-6 md:py-5 lg:py-4">
-            <div className="mb-3 flex items-center justify-between gap-3 lg:hidden md:mb-4">
+            <div className="mb-3 flex items-center justify-between gap-3 md:mb-4">
               <button
                 type="button"
                 aria-expanded={filtersOpen}
@@ -1748,9 +1755,9 @@ export default function App() {
               )}
             </div>
 
-            <div id="movie-filters" className={`${filtersOpen ? 'block' : 'hidden'} lg:block`}>
+            <div id="movie-filters" className={filtersOpen ? 'block' : 'hidden'}>
               {/* Desktop gets the same catalog choice as the mobile bottom
-                  navigation, inline with the other filters. */}
+                  navigation, inside the collapsible filter panel. */}
               <div className="mb-4 hidden items-center gap-3 border-b border-line/50 pb-4 lg:flex">
                 <label htmlFor="content-type" className={FILTER_GROUP_LABEL}>
                   Content type
@@ -1871,11 +1878,11 @@ export default function App() {
         {selectedMedia === null ? (
           view === 'movies' ? (
             <>
-              <div>
+              {catalogCopy.title && (
                 <h1 className="text-2xl font-bold tracking-tight text-ink sm:text-3xl">
-                  {sectionCopy(section).title}
+                  {catalogCopy.title}
                 </h1>
-              </div>
+              )}
 
               {section === 'home' && activeSearch === '' && featuredMovie && (
                 <HeroBanner
@@ -1889,7 +1896,7 @@ export default function App() {
                 <div className="flex flex-wrap items-end justify-between gap-3">
                   <div>
                     <h2 id="movies-heading" className="text-xl font-semibold tracking-tight text-ink">
-                      {sectionCopy(section).heading}
+                      {catalogCopy.heading}
                     </h2>
                     <p className="mt-1 text-sm text-muted">
                       {activeSearch

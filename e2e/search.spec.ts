@@ -26,8 +26,9 @@ test('user can search movies by title while typing', async ({ page }) => {
 test('plain Series search still uses the TV search catalog', async ({ page }) => {
   await page.goto('/');
 
+  await page.getByRole('button', { name: 'Filters', exact: true }).click();
   await page.getByLabel('Content type').selectOption('series');
-  await expect(page.getByRole('heading', { level: 1, name: 'Series' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Series' })).toBeVisible();
 
   await page.getByLabel('Search by title').fill('crown');
 
@@ -38,8 +39,9 @@ test('plain Series search still uses the TV search catalog', async ({ page }) =>
 test('plain Animation search uses Discover with the Animation genre', async ({ page }) => {
   await page.goto('/');
 
+  await page.getByRole('button', { name: 'Filters', exact: true }).click();
   await page.getByLabel('Content type').selectOption('animation');
-  await expect(page.getByRole('heading', { level: 1, name: 'Animation' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Animation' })).toBeVisible();
   await expect(page.locator('main li')).toHaveCount(3);
 
   const requestPromise = page.waitForRequest((request) => {

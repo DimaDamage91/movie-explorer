@@ -19,6 +19,10 @@ async function waitForCatalogRequest(
   });
 }
 
+async function openFilters(page: Page) {
+  await page.getByRole('button', { name: 'Filters', exact: true }).click();
+}
+
 test('filter options come from metadata endpoints and clear resets them', async ({ page }) => {
   const countriesPromise = page.waitForResponse((response) =>
     response.url().includes('/api/movies/countries'),
@@ -31,6 +35,7 @@ test('filter options come from metadata endpoints and clear resets them', async 
   );
 
   await page.goto('/');
+  await openFilters(page);
 
   const countriesBody = await (await countriesPromise).json();
   expect(countriesBody.countries).toEqual(
@@ -106,10 +111,10 @@ test('combined content type, genre, year, country, rating and search filters rea
   page,
 }) => {
   await page.goto('/');
+  await openFilters(page);
 
   await page.getByLabel('Content type').selectOption('series');
-  await expect(page.getByRole('heading', { level: 1, name: 'Series' })).toBeVisible();
-  await expect(page.getByRole('heading', { level: 2, name: 'TV Shows' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Series' })).toBeVisible();
 
   await page.getByLabel('From year').fill('2008');
   await page.getByLabel('To year').fill('2008');
@@ -142,6 +147,7 @@ test('combined content type, genre, year, country, rating and search filters rea
 
 test('changing a filter resets pagination to page 1', async ({ page }) => {
   await page.goto('/');
+  await openFilters(page);
 
   const movieCards = page.locator('main li');
   await expect(movieCards).toHaveCount(20);
@@ -162,6 +168,7 @@ test('changing a filter resets pagination to page 1', async ({ page }) => {
 
 test('search, filters and sorting are preserved across content types', async ({ page }) => {
   await page.goto('/');
+  await openFilters(page);
 
   await page.getByLabel('From year').fill('2008');
   await page.getByLabel('To year').fill('2008');
@@ -189,7 +196,7 @@ test('search, filters and sorting are preserved across content types', async ({ 
   await page.getByLabel('Content type').selectOption('series');
   await requestPromise;
 
-  await expect(page.getByRole('heading', { level: 1, name: 'Series' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Series' })).toBeVisible();
   await expect(page.getByRole('heading', { level: 3, name: 'Breaking Bad' })).toBeVisible();
   await expect(page.locator('main li')).toHaveCount(1);
 
@@ -205,6 +212,7 @@ test('search, filters and sorting are preserved across content types', async ({ 
 
 test('an incompatible genre is reset when the content type changes', async ({ page }) => {
   await page.goto('/');
+  await openFilters(page);
 
   await page.getByLabel('Genre').selectOption('Comedy');
   await expect(page.getByLabel('Genre')).toHaveValue('Comedy');
@@ -219,6 +227,7 @@ test('an incompatible genre is reset when the content type changes', async ({ pa
 
 test('user can filter movies by origin country and search the country list', async ({ page }) => {
   await page.goto('/');
+  await openFilters(page);
 
   const movieCards = page.locator('main li');
   await expect(movieCards).toHaveCount(20);
@@ -242,6 +251,7 @@ test('user can filter an inclusive rating range, including decimals and one valu
   page,
 }) => {
   await page.goto('/');
+  await openFilters(page);
 
   const movieCards = page.locator('main li');
   await expect(movieCards).toHaveCount(20);
@@ -266,6 +276,7 @@ test('user can filter an inclusive rating range, including decimals and one valu
 
 test('search, filters and sorting work together', async ({ page }) => {
   await page.goto('/');
+  await openFilters(page);
 
   const movieCards = page.locator('main li');
   await expect(movieCards).toHaveCount(20);
@@ -297,6 +308,7 @@ test('search, filters and sorting work together', async ({ page }) => {
 
 test('user can sort the movie list without a popularity option', async ({ page }) => {
   await page.goto('/');
+  await openFilters(page);
 
   const firstCardTitle = page.locator('main li').first().getByRole('heading', { level: 3 });
   const sortSelect = page.getByLabel('Sort by');

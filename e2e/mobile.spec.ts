@@ -65,6 +65,9 @@ test.describe('mobile layout', () => {
     await filtersButton.click();
     await expect(page.getByLabel('From year')).not.toBeVisible();
     await expect(filtersButton).toHaveAttribute('aria-expanded', 'false');
+
+    await filtersButton.click();
+    await expect(page.getByLabel('Genre')).toHaveValue('Animation');
   });
 
   test('navigates to Animation and Series and opens TV details', async ({ page }) => {
@@ -74,8 +77,9 @@ test.describe('mobile layout', () => {
     const bottomNav = page.getByRole('navigation', { name: 'Mobile navigation' });
     await bottomNav.getByRole('button', { name: 'Animation section' }).click();
 
-    await expect(page.getByRole('heading', { level: 1, name: 'Animation' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'Animation' })).toBeVisible();
     await expect(page.locator('main li')).toHaveCount(3);
+    await expect(page.getByRole('region', { name: 'Featured movie' })).toHaveCount(0);
     await expect(page.getByRole('heading', { level: 3, name: 'Up' })).toBeVisible();
     await expect(
       bottomNav.getByRole('button', { name: 'Animation section' }),
@@ -83,9 +87,9 @@ test.describe('mobile layout', () => {
 
     await bottomNav.getByRole('button', { name: 'Series section' }).click();
 
-    await expect(page.getByRole('heading', { level: 1, name: 'Series' })).toBeVisible();
-    await expect(page.getByRole('heading', { level: 2, name: 'TV Shows' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: 'Series' })).toBeVisible();
     await expect(page.locator('main li')).toHaveCount(4);
+    await expect(page.getByRole('region', { name: 'Featured movie' })).toHaveCount(0);
     await expect(page.getByRole('heading', { level: 3, name: 'Breaking Bad' })).toBeVisible();
 
     await page.getByRole('button', { name: 'View details for Breaking Bad' }).click();
