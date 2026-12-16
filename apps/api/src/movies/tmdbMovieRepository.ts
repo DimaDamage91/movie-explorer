@@ -552,7 +552,11 @@ export class TmdbMovieRepository implements MovieRepository {
       .sort((left, right) => left.name.localeCompare(right.name));
   }
 
-  async listReleaseYears(_category: CatalogCategory = 'movies'): Promise<number[]> {
+  async listReleaseYears(category: CatalogCategory = 'movies'): Promise<number[]> {
+    // The range is the same for every catalog; keeping the parameter satisfies
+    // the repository contract without pretending it changes the result.
+    void category;
+
     // The range is generated, not sampled from pages, so it stays available
     // when a search or filter combination returns no results.
     const years: number[] = [];

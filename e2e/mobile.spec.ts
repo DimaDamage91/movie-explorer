@@ -60,7 +60,7 @@ test.describe('mobile layout', () => {
     await expect(filtersButton).toHaveAttribute('aria-expanded', 'true');
 
     await page.getByLabel('Genre').selectOption('Animation');
-    await expect(page.locator('main li')).toHaveCount(2);
+    await expect(page.locator('main li')).toHaveCount(3);
 
     await filtersButton.click();
     await expect(page.getByLabel('From year')).not.toBeVisible();
@@ -85,7 +85,7 @@ test.describe('mobile layout', () => {
 
     await expect(page.getByRole('heading', { level: 1, name: 'Series' })).toBeVisible();
     await expect(page.getByRole('heading', { level: 2, name: 'TV Shows' })).toBeVisible();
-    await expect(page.locator('main li')).toHaveCount(2);
+    await expect(page.locator('main li')).toHaveCount(4);
     await expect(page.getByRole('heading', { level: 3, name: 'Breaking Bad' })).toBeVisible();
 
     await page.getByRole('button', { name: 'View details for Breaking Bad' }).click();

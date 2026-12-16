@@ -20,6 +20,56 @@ const allMovieFixtures = [
   ).values(),
 ];
 
+// Discover filters by origin country, while cards show production countries.
+const COUNTRY_CODES: Record<string, string> = {
+  Argentina: 'AR',
+  Australia: 'AU',
+  Austria: 'AT',
+  Belgium: 'BE',
+  Brazil: 'BR',
+  Canada: 'CA',
+  China: 'CN',
+  Denmark: 'DK',
+  Finland: 'FI',
+  France: 'FR',
+  Germany: 'DE',
+  Iceland: 'IS',
+  India: 'IN',
+  Ireland: 'IE',
+  Italy: 'IT',
+  Japan: 'JP',
+  Mexico: 'MX',
+  Netherlands: 'NL',
+  'New Zealand': 'NZ',
+  Norway: 'NO',
+  Poland: 'PL',
+  Portugal: 'PT',
+  'South Korea': 'KR',
+  Spain: 'ES',
+  Sweden: 'SE',
+  Switzerland: 'CH',
+  'United Kingdom': 'GB',
+  'United States of America': 'US',
+};
+
+function countryCode(name: string): string {
+  return COUNTRY_CODES[name] ?? name.slice(0, 2).toUpperCase();
+}
+
+function countryNames(item: {
+  productionCountries?: string[];
+  originCountries?: string[];
+}): string[] {
+  return item.originCountries ?? item.productionCountries ?? ['United States of America'];
+}
+
+function originCountryCodes(item: {
+  productionCountries?: string[];
+  originCountries?: string[];
+}): string[] {
+  return [...new Set(countryNames(item).map(countryCode))];
+}
+
 // A 1x1 transparent PNG, served for every poster and backdrop request.
 const pixel = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Zl1sAAAAASUVORK5CYII=',
@@ -56,7 +106,7 @@ function toDetails(movie: TmdbFixtureMovie) {
   return {
     ...movie,
     production_countries: countries.map((name) => ({
-      iso_3166_1: name.slice(0, 2).toUpperCase(),
+      iso_3166_1: countryCode(name),
       name,
     })),
     credits: {
@@ -135,7 +185,7 @@ function toTvDetails(show: TmdbFixtureTv) {
     popularity: show.popularity,
     genres: show.genres,
     production_countries: countries.map((name) => ({
-      iso_3166_1: name.slice(0, 2).toUpperCase(),
+      iso_3166_1: countryCode(name),
       name,
     })),
     created_by: createdBy.map((name, index) => ({ id: index + 1, name })),
@@ -194,6 +244,81 @@ function paginateTv(shows: TmdbFixtureTv[], page: number) {
   return paginateItems(shows, page, toTvListItem);
 }
 
+interface Discoverable {
+  genres: { id: number; name: string }[];
+  vote_average: number;
+  popularity: number;
+  productionCountries?: string[];
+  originCountries?: string[];
+}
+
+// The backend forwards every active filter to TMDB Discover. The fixture
+// applies the same parameters so the browser only ever sees filtered pages.
+function discoverItems<T extends Discoverable>(
+  items: T[],
+  params: URLSearchParams,
+  dateField: 'primary_release_date' | 'first_air_date',
+  dateOf: (item: T) => string,
+  textOf: (item: T) => string,
+  toItem: (item: T) => unknown,
+) {
+  let result = [...items];
+
+  const genreParam = params.get('with_genres');
+  if (genreParam) {
+    // TMDB treats a comma-separated genre list as OR; the backend uses this to
+    // combine the persistent Animation genre with a user's genre choice.
+    const genreIds = genreParam.split(',').map((id) => Number(id)).filter(Number.isInteger);
+    result = result.filter((item) => item.genres.some((genre) => genreIds.includes(genre.id)));
+  }
+
+  const releaseAfter = params.get(`${dateField}.gte`);
+  if (releaseAfter) result = result.filter((item) => dateOf(item) >= releaseAfter);
+
+  const releaseBefore = params.get(`${dateField}.lte`);
+  if (releaseBefore) result = result.filter((item) => dateOf(item) <= releaseBefore);
+
+  const originCountry = params.get('with_origin_country');
+  if (originCountry) {
+    const code = originCountry.toUpperCase();
+    result = result.filter((item) => originCountryCodes(item).includes(code));
+  }
+
+  const minRating = params.get('vote_average.gte');
+  if (minRating !== null) {
+    const minimum = Number(minRating);
+    result = result.filter((item) => item.vote_average >= minimum);
+  }
+
+  const maxRating = params.get('vote_average.lte');
+  if (maxRating !== null) {
+    const maximum = Number(maxRating);
+    result = result.filter((item) => item.vote_average <= maximum);
+  }
+
+  const query = params.get('with_text_query')?.trim().toLowerCase() ?? '';
+  if (query) result = result.filter((item) => textOf(item).toLowerCase().includes(query));
+
+  result.sort((left, right) => right.popularity - left.popularity);
+  return paginateItems(result, readPage(params.get('page')), toItem);
+}
+
+const DISCOVER_FILTER_PARAMS = [
+  'with_genres',
+  'primary_release_date.gte',
+  'primary_release_date.lte',
+  'first_air_date.gte',
+  'first_air_date.lte',
+  'with_origin_country',
+  'vote_average.gte',
+  'vote_average.lte',
+  'with_text_query',
+];
+
+function hasDiscoverFilters(params: URLSearchParams): boolean {
+  return DISCOVER_FILTER_PARAMS.some((name) => params.has(name));
+}
+
 const server = createServer((request, response) => {
   const url = new URL(request.url ?? '/', `http://${request.headers.host ?? '127.0.0.1'}`);
 
@@ -209,21 +334,48 @@ const server = createServer((request, response) => {
     return;
   }
 
+  // Plain movie browsing uses the popular fixture so pagination stays stable;
+  // any filter (including Animation's genre) discovers over the full catalog.
   if (url.pathname === '/3/movie/popular') {
     sendJson(response, 200, paginate(fixtureMovies, readPage(url.searchParams.get('page'))));
     return;
   }
 
-  // Animation uses TMDB's discover endpoint with the Animation genre id.
   if (url.pathname === '/3/discover/movie') {
-    const movies =
-      url.searchParams.get('with_genres') === '16' ? animationFixtureMovies : [];
-    sendJson(response, 200, paginate(movies, readPage(url.searchParams.get('page'))));
+    const source = hasDiscoverFilters(url.searchParams) ? allMovieFixtures : fixtureMovies;
+    sendJson(
+      response,
+      200,
+      discoverItems(
+        source,
+        url.searchParams,
+        'primary_release_date',
+        (movie) => movie.release_date,
+        (movie) => `${movie.title} ${movie.overview}`,
+        toListItem,
+      ),
+    );
     return;
   }
 
   if (url.pathname === '/3/tv/popular') {
     sendJson(response, 200, paginateTv(fixtureTvShows, readPage(url.searchParams.get('page'))));
+    return;
+  }
+
+  if (url.pathname === '/3/discover/tv') {
+    sendJson(
+      response,
+      200,
+      discoverItems(
+        fixtureTvShows,
+        url.searchParams,
+        'first_air_date',
+        (show) => show.first_air_date,
+        (show) => `${show.name} ${show.overview}`,
+        toTvListItem,
+      ),
+    );
     return;
   }
 
@@ -238,14 +390,18 @@ const server = createServer((request, response) => {
   }
 
   // TMDB's configuration endpoint returns every country its data can reference.
-  // The fixture adds more than the current page contains, so the country filter
-  // is not limited to one page.
+  // The fixture adds more than the catalog contains, so the country filter is
+  // not limited to the current page. Codes are ISO 3166-1 alpha-2, as required
+  // by Discover's with_origin_country parameter.
   if (url.pathname === '/3/configuration/countries') {
     const countries = new Set<string>();
-    for (const movie of fixtureMovies) {
-      for (const country of movie.productionCountries ?? []) countries.add(country);
+    for (const movie of allMovieFixtures) {
+      for (const name of countryNames(movie)) countries.add(name);
     }
-    for (const country of [
+    for (const show of fixtureTvShows) {
+      for (const name of countryNames(show)) countries.add(name);
+    }
+    for (const name of [
       'Argentina',
       'Australia',
       'Austria',
@@ -271,16 +427,21 @@ const server = createServer((request, response) => {
       'Sweden',
       'Switzerland',
     ]) {
-      countries.add(country);
+      countries.add(name);
+    }
+
+    const byCode = new Map<string, { iso_3166_1: string; english_name: string }>();
+    for (const name of countries) {
+      const code = countryCode(name);
+      byCode.set(code, { iso_3166_1: code, english_name: name });
     }
 
     sendJson(
       response,
       200,
-      [...countries].sort((left, right) => left.localeCompare(right)).map((name) => ({
-        iso_3166_1: name.slice(0, 2).toUpperCase(),
-        english_name: name,
-      })),
+      [...byCode.values()].sort((left, right) =>
+        left.english_name.localeCompare(right.english_name),
+      ),
     );
     return;
   }

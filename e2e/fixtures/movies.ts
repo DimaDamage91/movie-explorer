@@ -15,6 +15,9 @@ export interface TmdbFixtureMovie {
   genres: { id: number; name: string }[];
   // Readable production country names. Defaults to the USA when omitted.
   productionCountries?: string[];
+  // Origin countries, used by TMDB Discover's with_origin_country filter.
+  // Defaults to productionCountries when omitted.
+  originCountries?: string[];
   // A YouTube key for the trailer; null explicitly means "no trailer".
   trailerKey?: string | null;
   director?: string;
@@ -35,6 +38,7 @@ export interface TmdbFixtureTv {
   popularity: number;
   genres: { id: number; name: string }[];
   productionCountries?: string[];
+  originCountries?: string[];
   trailerKey?: string | null;
   createdBy?: string[];
   cast?: string[];
@@ -95,6 +99,7 @@ export const fixtureMovies: TmdbFixtureMovie[] = [
       { id: 18, name: 'Drama' },
     ],
     productionCountries: ['United States of America', 'United Kingdom'],
+    originCountries: ['United States of America'],
     trailerKey: 'dark-knight-trailer',
   },
   {
@@ -109,6 +114,7 @@ export const fixtureMovies: TmdbFixtureMovie[] = [
     runtime: 148,
     genres: [{ id: 878, name: 'Science Fiction' }],
     productionCountries: ['United States of America', 'United Kingdom'],
+    originCountries: ['United States of America'],
     trailerKey: 'inception-trailer',
   },
   {
@@ -411,5 +417,39 @@ export const fixtureTvShows: TmdbFixtureTv[] = [
     trailerKey: 'stranger-things-trailer',
     createdBy: ['Matt Duffer', 'Ross Duffer'],
     cast: ['Millie Bobby Brown', 'Finn Wolfhard', 'Winona Ryder', 'David Harbour', 'Joe Keery'],
+  },
+  {
+    id: 65494,
+    name: 'The Crown',
+    first_air_date: '2016-11-04',
+    episode_run_time: [58],
+    poster_path: '/posters/tv-65494.jpg',
+    backdrop_path: '/backdrops/tv-65494.jpg',
+    overview: 'The reign of Queen Elizabeth II and the political events that shaped her.',
+    vote_average: 8.6,
+    popularity: 300,
+    genres: [{ id: 18, name: 'Drama' }],
+    productionCountries: ['United Kingdom'],
+    originCountries: ['United Kingdom'],
+    trailerKey: null,
+    createdBy: ['Peter Morgan'],
+    cast: ['Claire Foy', 'Matt Smith', 'Vanessa Kirby', 'Jeremy Northam'],
+  },
+  {
+    id: 70523,
+    name: 'Dark',
+    first_air_date: '2017-12-01',
+    episode_run_time: [60],
+    poster_path: '/posters/tv-70523.jpg',
+    backdrop_path: '/backdrops/tv-70523.jpg',
+    overview: 'A missing child case in a small town exposes a time-travel mystery.',
+    vote_average: 8.7,
+    popularity: 280,
+    genres: [{ id: 878, name: 'Science Fiction' }, { id: 99, name: 'Mystery' }],
+    productionCountries: ['Germany'],
+    originCountries: ['Germany'],
+    trailerKey: null,
+    createdBy: ['Baran bo Odar', 'Jantje Friese'],
+    cast: ['Louis Hofmann', 'Oliver Masucci', 'Maja Schöne', 'Lisa Vicari'],
   },
 ];

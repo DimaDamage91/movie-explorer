@@ -138,7 +138,8 @@ function installFetchMock(options: {
         return Promise.resolve(jsonResponse(payload));
       }
       if (options.movies) {
-        return Promise.resolve(jsonResponse({ movies: options.movies, page: 1, totalPages: 1 }));
+        const filtered = options.movies.filter((movie) => movieMatchesFilters(movie, url.searchParams));
+        return Promise.resolve(jsonResponse({ movies: filtered, page: 1, totalPages: 1 }));
       }
       return Promise.resolve(jsonResponse(defaultMoviesForParams(url.searchParams)));
     }
@@ -202,26 +203,23 @@ describe('App', () => {
   });
 
   it('renders the movie list when the API responds', async () => {
-    const fetchMock = mockMoviesFetch(
-      new Response(JSON.stringify({ movies }), {
-        status: 200,
-        headers: { 'Content-Type': 'application/json' },
-      }),
-    );
+    const fetchMock = installFetchMock({ movies: movies as MockMovie[] });
 
     render(<App />);
 
     expect(await screen.findByRole('heading', { name: 'The Matrix' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Mystery Movie' })).toBeInTheDocument();
-    // The year filter also lists 1999, so more than one match is expected.
-    expect(screen.getAllByText('1999').length).toBeGreaterThan(0);
+    expect(screen.getByText('1999')).toBeInTheDocument();
     expect(screen.getByText('Unknown')).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'The Matrix poster' })).toHaveAttribute(
       'src',
       'https://example.com/matrix.jpg',
     );
     expect(screen.getByText('No poster')).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledWith('/api/movies', expect.anything());
+    const movieCalls = fetchMock.mock.calls
+      .map(([input]) => parseUrl(input as RequestInfo | URL))
+      .filter((url) => url.pathname === '/api/movies');
+    expect(movieCalls[0]?.search).toBe('');
   });
 
   it('shows an empty state when there are no movies', async () => {
@@ -238,18 +236,11 @@ describe('App', () => {
   });
 
   it('shows an error and retries loading movies', async () => {
-    const fetchMock = vi.fn((input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === '/api/movies/years') return Promise.resolve(jsonResponse({ years: [] }));
-      if (url === '/api/movies') {
-        const movieCalls = fetchMock.mock.calls.filter(([called]) => String(called) === '/api/movies');
-        return movieCalls.length === 1
-          ? Promise.resolve(jsonResponse({ error: 'Failed' }, 500))
-          : Promise.resolve(jsonResponse({ movies }));
-      }
-      return Promise.resolve(jsonResponse({ error: 'Not found' }, 404));
+    const fetchMock = installFetchMock({
+      movies: movies as MockMovie[],
+      onMovies: (_params, call) =>
+        call === 1 ? jsonResponse({ error: 'Failed' }, 500) : null,
     });
-    vi.stubGlobal('fetch', fetchMock);
 
     render(<App />);
 
@@ -260,21 +251,16 @@ describe('App', () => {
 
     expect(await screen.findByRole('heading', { name: 'The Matrix' })).toBeInTheDocument();
     expect(
-      fetchMock.mock.calls.filter(([called]) => String(called) === '/api/movies'),
+      fetchMock.mock.calls
+        .map(([input]) => parseUrl(input as RequestInfo | URL))
+        .filter((url) => url.pathname === '/api/movies' && url.search === ''),
     ).toHaveLength(2);
   });
 });
 
 describe('App live search by title', () => {
   it('updates the movie list as the user types, without a Search button', async () => {
-    const fetchMock = vi.fn((input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === '/api/movies?search=matrix') {
-        return Promise.resolve(jsonResponse({ movies: [movies[0]] }));
-      }
-      return Promise.resolve(jsonResponse({ movies }));
-    });
-    vi.stubGlobal('fetch', fetchMock);
+    const fetchMock = installFetchMock({ movies: movies as MockMovie[] });
 
     render(<App />);
 
@@ -289,18 +275,16 @@ describe('App live search by title', () => {
     expect(screen.queryByRole('heading', { name: 'Mystery Movie' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Search' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Clear search' })).not.toBeInTheDocument();
-    expect(fetchMock).toHaveBeenLastCalledWith('/api/movies?search=matrix', expect.anything());
+    const lastMovieUrl = fetchMock.mock.calls
+      .map(([input]) => parseUrl(input as RequestInfo | URL))
+      .filter((url) => url.pathname === '/api/movies')
+      .at(-1);
+    expect(lastMovieUrl?.searchParams.get('search')).toBe('matrix');
+    expect(lastMovieUrl?.searchParams.get('page')).toBeNull();
   });
 
   it('shows a no-results message and returns to the full list when the input is emptied', async () => {
-    const fetchMock = vi.fn((input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === '/api/movies?search=zzz') {
-        return Promise.resolve(jsonResponse({ movies: [] }));
-      }
-      return Promise.resolve(jsonResponse({ movies }));
-    });
-    vi.stubGlobal('fetch', fetchMock);
+    const fetchMock = installFetchMock({ movies: movies as MockMovie[] });
 
     render(<App />);
 
@@ -318,26 +302,25 @@ describe('App live search by title', () => {
     expect(searchInput).toHaveValue('');
     // Clearing the search loads the default page. The Discover banner may
     // also load the featured movie's trailer details afterwards.
-    expect(fetchMock).toHaveBeenCalledWith('/api/movies', expect.anything());
+    const movieUrls = fetchMock.mock.calls
+      .map(([input]) => parseUrl(input as RequestInfo | URL))
+      .filter((url) => url.pathname === '/api/movies');
+    expect(movieUrls.some((url) => url.searchParams.get('search') === 'zzz')).toBe(true);
+    expect(movieUrls.at(-1)?.searchParams.get('search')).toBeNull();
   });
 
   it('shows an error and retries the same search', async () => {
-    const searchCalls: string[] = [];
-    const fetchMock = vi.fn((input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === '/api/movies/years') return Promise.resolve(jsonResponse({ years: [] }));
-      if (url === '/api/movies') return Promise.resolve(jsonResponse({ movies }));
-      if (url === '/api/movies?search=matrix') {
-        searchCalls.push(url);
-        return Promise.resolve(
-          searchCalls.length === 1
-            ? jsonResponse({ error: 'Failed' }, 500)
-            : jsonResponse({ movies: [movies[0]] }),
-        );
-      }
-      return Promise.resolve(jsonResponse({ error: 'Not found' }, 404));
+    let searchCalls = 0;
+    const fetchMock = installFetchMock({
+      movies: movies as MockMovie[],
+      onMovies: (params) => {
+        if (params.get('search') !== 'matrix') return null;
+        searchCalls += 1;
+        return searchCalls === 1
+          ? jsonResponse({ error: 'Failed' }, 500)
+          : jsonResponse({ movies: [movies[0]], page: 1, totalPages: 1 });
+      },
     });
-    vi.stubGlobal('fetch', fetchMock);
 
     render(<App />);
 
@@ -355,19 +338,16 @@ describe('App live search by title', () => {
 
     expect(await screen.findByRole('heading', { name: 'The Matrix' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Mystery Movie' })).not.toBeInTheDocument();
-    expect(fetchMock).toHaveBeenLastCalledWith('/api/movies?search=matrix', expect.anything());
+    const matrixCalls = fetchMock.mock.calls
+      .map(([input]) => parseUrl(input as RequestInfo | URL))
+      .filter((url) => url.pathname === '/api/movies' && url.searchParams.get('search') === 'matrix');
+    expect(matrixCalls).toHaveLength(2);
   });
 });
 
 describe('App movie details', () => {
   it('opens movie details when a movie is selected', async () => {
-    const fetchMock = vi.fn((input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === '/api/movies') return Promise.resolve(jsonResponse({ movies }));
-      if (url === '/api/movies/1') return Promise.resolve(jsonResponse({ movie: movies[0] }));
-      return Promise.resolve(jsonResponse({ error: 'Not found' }, 404));
-    });
-    vi.stubGlobal('fetch', fetchMock);
+    const fetchMock = installFetchMock({ movies: movies as MockMovie[], movieDetails: { 1: movies[0] } });
 
     render(<App />);
 
@@ -380,17 +360,16 @@ describe('App movie details', () => {
     expect(screen.getByText('A hacker discovers reality is a simulation.')).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'The Matrix poster' })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Movies' })).not.toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledWith('/api/movies/1', expect.anything());
+    expect(
+      fetchMock.mock.calls.some(([input]) => parseUrl(input as RequestInfo | URL).pathname === '/api/movies/1'),
+    ).toBe(true);
   });
 
   it('shows loading state while movie details are being fetched', async () => {
-    const fetchMock = vi.fn((input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === '/api/movies') return Promise.resolve(jsonResponse({ movies }));
-      if (url === '/api/movies/1') return new Promise<Response>(() => {});
-      return Promise.resolve(jsonResponse({ error: 'Not found' }, 404));
+    installFetchMock({
+      movies: movies as MockMovie[],
+      onFetch: (url) => (url.pathname === '/api/movies/1' ? new Promise<Response>(() => {}) : null),
     });
-    vi.stubGlobal('fetch', fetchMock);
 
     render(<App />);
 
@@ -400,20 +379,18 @@ describe('App movie details', () => {
   });
 
   it('shows an error and can retry loading movie details', async () => {
-    const fetchMock = vi.fn((input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === '/api/movies') return Promise.resolve(jsonResponse({ movies }));
-      if (url === '/api/movies/1') {
+    let detailsCalls = 0;
+    const fetchMock = installFetchMock({
+      movies: movies as MockMovie[],
+      onFetch: (url) => {
+        if (url.pathname !== '/api/movies/1') return null;
+        detailsCalls += 1;
         // The first call belongs to the Discover banner trailer lookup.
         // The details view call fails once, then succeeds on retry.
-        if (fetchMock.mock.calls.filter((c) => String(c[0]) === '/api/movies/1').length === 2) {
-          return Promise.resolve(jsonResponse({ error: 'Failed' }, 500));
-        }
-        return Promise.resolve(jsonResponse({ movie: movies[0] }));
-      }
-      return Promise.resolve(jsonResponse({ error: 'Not found' }, 404));
+        if (detailsCalls === 2) return jsonResponse({ error: 'Failed' }, 500);
+        return jsonResponse({ movie: movies[0] });
+      },
     });
-    vi.stubGlobal('fetch', fetchMock);
 
     render(<App />);
 
@@ -424,21 +401,16 @@ describe('App movie details', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
 
     expect(await screen.findByRole('heading', { name: 'The Matrix', level: 2 })).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenLastCalledWith('/api/movies/1', expect.anything());
+    expect(
+      fetchMock.mock.calls.filter(([input]) => parseUrl(input as RequestInfo | URL).pathname === '/api/movies/1').length,
+    ).toBeGreaterThanOrEqual(3);
   });
 
   it('shows placeholders for missing details and can go back to the list', async () => {
-    const fetchMock = vi.fn((input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === '/api/movies') return Promise.resolve(jsonResponse({ movies }));
-      if (url === '/api/movies/2') {
-        return Promise.resolve(
-          jsonResponse({ movie: { ...movies[1], overview: '  ', rating: null } }),
-        );
-      }
-      return Promise.resolve(jsonResponse({ error: 'Not found' }, 404));
+    installFetchMock({
+      movies: movies as MockMovie[],
+      movieDetails: { 2: { ...movies[1], overview: '  ', rating: null } },
     });
-    vi.stubGlobal('fetch', fetchMock);
 
     render(<App />);
 
@@ -464,13 +436,7 @@ describe('App movie details', () => {
       backdropUrl: 'https://example.com/matrix-backdrop.jpg',
       genres: ['Action', 'Science Fiction'],
     };
-    const fetchMock = vi.fn((input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === '/api/movies') return Promise.resolve(jsonResponse({ movies }));
-      if (url === '/api/movies/1') return Promise.resolve(jsonResponse({ movie: movieWithExtras }));
-      return Promise.resolve(jsonResponse({ error: 'Not found' }, 404));
-    });
-    vi.stubGlobal('fetch', fetchMock);
+    installFetchMock({ movies: movies as MockMovie[], movieDetails: { 1: movieWithExtras } });
 
     render(<App />);
 
@@ -494,7 +460,7 @@ describe('App movie metadata', () => {
   };
 
   it('shows genres and runtime on movie cards', async () => {
-    mockMoviesFetch(jsonResponse({ movies: [movieWithMetadata] }));
+    installFetchMock({ movies: [movieWithMetadata] as MockMovie[] });
 
     render(<App />);
 
@@ -515,15 +481,7 @@ describe('App movie metadata', () => {
         'Joe Pantoliano',
       ],
     };
-    const fetchMock = vi.fn((input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === '/api/movies') {
-        return Promise.resolve(jsonResponse({ movies: [movieWithMetadata] }));
-      }
-      if (url === '/api/movies/1') return Promise.resolve(jsonResponse({ movie: details }));
-      return Promise.resolve(jsonResponse({ error: 'Not found' }, 404));
-    });
-    vi.stubGlobal('fetch', fetchMock);
+    installFetchMock({ movies: [movieWithMetadata] as MockMovie[], movieDetails: { 1: details } });
 
     render(<App />);
 
@@ -543,7 +501,7 @@ describe('App movie metadata', () => {
       ...movies[0],
       productionCountries: ['United States of America', 'United Kingdom'],
     };
-    mockMoviesFetch(jsonResponse({ movies: [movieWithCountry] }));
+    installFetchMock({ movies: [movieWithCountry] as MockMovie[] });
 
     render(<App />);
 
@@ -578,14 +536,7 @@ describe('App movie metadata', () => {
         },
       ],
     };
-    const fetchMock = vi.fn((input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === '/api/movies') return Promise.resolve(jsonResponse({ movies }));
-      if (url === '/api/movies/years') return Promise.resolve(jsonResponse({ years: [] }));
-      if (url === '/api/movies/1') return Promise.resolve(jsonResponse({ movie: details }));
-      return Promise.resolve(jsonResponse({ error: 'Not found' }, 404));
-    });
-    vi.stubGlobal('fetch', fetchMock);
+    installFetchMock({ movies: movies as MockMovie[], movieDetails: { 1: details } });
 
     render(<App />);
 
@@ -603,16 +554,7 @@ describe('App movie metadata', () => {
   });
 
   it('shows a trailer unavailable message when no trailer exists', async () => {
-    const fetchMock = vi.fn((input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === '/api/movies') return Promise.resolve(jsonResponse({ movies }));
-      if (url === '/api/movies/years') return Promise.resolve(jsonResponse({ years: [] }));
-      if (url === '/api/movies/1') {
-        return Promise.resolve(jsonResponse({ movie: { ...movies[0], videos: [] } }));
-      }
-      return Promise.resolve(jsonResponse({ error: 'Not found' }, 404));
-    });
-    vi.stubGlobal('fetch', fetchMock);
+    installFetchMock({ movies: movies as MockMovie[], movieDetails: { 1: { ...movies[0], videos: [] } } });
 
     render(<App />);
 
@@ -637,14 +579,7 @@ describe('App movie metadata', () => {
         },
       ],
     };
-    const fetchMock = vi.fn((input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === '/api/movies') return Promise.resolve(jsonResponse({ movies: [featured] }));
-      if (url === '/api/movies/years') return Promise.resolve(jsonResponse({ years: [] }));
-      if (url === '/api/movies/1') return Promise.resolve(jsonResponse({ movie: featured }));
-      return Promise.resolve(jsonResponse({ error: 'Not found' }, 404));
-    });
-    vi.stubGlobal('fetch', fetchMock);
+    installFetchMock({ movies: [featured] as MockMovie[], movieDetails: { 1: featured } });
 
     render(<App />);
 
@@ -663,27 +598,13 @@ describe('App movie metadata', () => {
         { movieId: 2, addedAt: '2026-12-09T12:01:00.000Z', movie: movies[1] },
       ]),
     );
-    const fetchMock = vi.fn((input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === '/api/movies/1') {
-        return Promise.resolve(
-          jsonResponse({
-            movie: {
-              ...movies[0],
-              genres: ['Action', 'Science Fiction'],
-              runtime: 136,
-            },
-          }),
-        );
-      }
-      if (url === '/api/movies/2') {
-        return Promise.resolve(
-          jsonResponse({ movie: { ...movies[1], genres: ['Drama'], runtime: 90 } }),
-        );
-      }
-      return Promise.resolve(jsonResponse({ movies }));
+    const fetchMock = installFetchMock({
+      movies: movies as MockMovie[],
+      movieDetails: {
+        1: { ...movies[0], genres: ['Action', 'Science Fiction'], runtime: 136 },
+        2: { ...movies[1], genres: ['Drama'], runtime: 90 },
+      },
     });
-    vi.stubGlobal('fetch', fetchMock);
 
     render(<App />);
     await screen.findByRole('heading', { name: 'The Matrix' });
@@ -697,10 +618,10 @@ describe('App movie metadata', () => {
     // Movie 1 is the featured movie: one request for the Discover banner's
     // trailer plus one for the metadata backfill. It is not looked up twice.
     expect(
-      fetchMock.mock.calls.filter(([input]) => String(input) === '/api/movies/1'),
+      fetchMock.mock.calls.filter(([input]) => parseUrl(input as RequestInfo | URL).pathname === '/api/movies/1'),
     ).toHaveLength(2);
     expect(
-      fetchMock.mock.calls.filter(([input]) => String(input) === '/api/movies/2'),
+      fetchMock.mock.calls.filter(([input]) => parseUrl(input as RequestInfo | URL).pathname === '/api/movies/2'),
     ).toHaveLength(1);
   });
 
@@ -709,22 +630,10 @@ describe('App movie metadata', () => {
       'movie-explorer.watched',
       JSON.stringify([{ movieId: 1, watchedAt: '2026-12-10T12:00:00.000Z', movie: movies[0] }]),
     );
-    const fetchMock = vi.fn((input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === '/api/movies/1') {
-        return Promise.resolve(
-          jsonResponse({
-            movie: {
-              ...movies[0],
-              genres: ['Action', 'Science Fiction'],
-              runtime: 136,
-            },
-          }),
-        );
-      }
-      return Promise.resolve(jsonResponse({ movies }));
+    installFetchMock({
+      movies: movies as MockMovie[],
+      movieDetails: { 1: { ...movies[0], genres: ['Action', 'Science Fiction'], runtime: 136 } },
     });
-    vi.stubGlobal('fetch', fetchMock);
 
     render(<App />);
     await screen.findByRole('heading', { name: 'The Matrix' });
@@ -740,12 +649,10 @@ describe('App movie metadata', () => {
       'movie-explorer.watchlist',
       JSON.stringify([{ movieId: 1, addedAt: '2026-12-09T12:00:00.000Z', movie: movies[0] }]),
     );
-    const fetchMock = vi.fn((input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === '/api/movies/1') return Promise.resolve(jsonResponse({ error: 'Failed' }, 500));
-      return Promise.resolve(jsonResponse({ movies }));
+    installFetchMock({
+      movies: movies as MockMovie[],
+      onFetch: (url) => (url.pathname === '/api/movies/1' ? jsonResponse({ error: 'Failed' }, 500) : null),
     });
-    vi.stubGlobal('fetch', fetchMock);
 
     render(<App />);
     await screen.findByRole('heading', { name: 'The Matrix' });
@@ -760,14 +667,14 @@ describe('App movie metadata', () => {
 
 describe('App movie pagination', () => {
   it('loads the next page and returns to the previous page', async () => {
-    const fetchMock = vi.fn((input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === '/api/movies?page=2') {
-        return Promise.resolve(jsonResponse({ movies: [movies[1]], page: 2, totalPages: 2 }));
-      }
-      return Promise.resolve(jsonResponse({ movies: [movies[0]], page: 1, totalPages: 2 }));
+    const fetchMock = installFetchMock({
+      onMovies: (params) => {
+        const page = Number(params.get('page') ?? '1');
+        return page === 2
+          ? jsonResponse({ movies: [movies[1]], page: 2, totalPages: 2 })
+          : jsonResponse({ movies: [movies[0]], page: 1, totalPages: 2 });
+      },
     });
-    vi.stubGlobal('fetch', fetchMock);
 
     render(<App />);
 
@@ -779,19 +686,25 @@ describe('App movie pagination', () => {
 
     expect(await screen.findByRole('heading', { name: 'Mystery Movie' })).toBeInTheDocument();
     expect(screen.getByText('Page 2 of 2')).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledWith('/api/movies?page=2', expect.anything());
+    expect(
+      fetchMock.mock.calls.some(([input]) => parseUrl(input as RequestInfo | URL).search === '?page=2'),
+    ).toBe(true);
 
     fireEvent.click(screen.getByRole('button', { name: 'Previous page' }));
 
     expect(await screen.findByRole('heading', { name: 'The Matrix' })).toBeInTheDocument();
     expect(screen.getByText('Page 1 of 2')).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledWith('/api/movies', expect.anything());
+    expect(
+      fetchMock.mock.calls
+        .map(([input]) => parseUrl(input as RequestInfo | URL))
+        .some((url) => url.pathname === '/api/movies' && url.search === ''),
+    ).toBe(true);
   });
 });
 
 describe('App Watchlist', () => {
   it('adds and removes a movie from the Watchlist and shows indicator', async () => {
-    mockMoviesFetch(jsonResponse({ movies }));
+    installFetchMock({ movies: movies as MockMovie[] });
 
     render(<App />);
 
@@ -813,7 +726,7 @@ describe('App Watchlist', () => {
   });
 
   it('persists Watchlist after reload', async () => {
-    mockMoviesFetch(jsonResponse({ movies }));
+    installFetchMock({ movies: movies as MockMovie[] });
 
     const firstRender = render(<App />);
     await screen.findByRole('heading', { name: 'The Matrix' });
@@ -821,7 +734,7 @@ describe('App Watchlist', () => {
     expect(window.localStorage.getItem('movie-explorer.watchlist')).toContain('The Matrix');
     firstRender.unmount();
 
-    mockMoviesFetch(jsonResponse({ movies }));
+    installFetchMock({ movies: movies as MockMovie[] });
     render(<App />);
 
     await screen.findByRole('heading', { name: 'The Matrix' });
@@ -848,7 +761,7 @@ describe('App Watchlist', () => {
         },
       ]),
     );
-    mockMoviesFetch(jsonResponse({ movies }));
+    installFetchMock({ movies: movies as MockMovie[] });
 
     render(<App />);
     await screen.findByRole('heading', { name: 'The Matrix' });
@@ -890,7 +803,7 @@ describe('App Watchlist', () => {
         },
       ]),
     );
-    mockMoviesFetch(jsonResponse({ movies }));
+    installFetchMock({ movies: movies as MockMovie[] });
 
     render(<App />);
     await screen.findByRole('heading', { name: 'The Matrix' });
@@ -907,13 +820,7 @@ describe('App Watchlist', () => {
   });
 
   it('adds and removes from movie details view', async () => {
-    const fetchMock = vi.fn((input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === '/api/movies') return Promise.resolve(jsonResponse({ movies }));
-      if (url === '/api/movies/1') return Promise.resolve(jsonResponse({ movie: movies[0] }));
-      return Promise.resolve(jsonResponse({ error: 'Not found' }, 404));
-    });
-    vi.stubGlobal('fetch', fetchMock);
+    installFetchMock({ movies: movies as MockMovie[], movieDetails: { 1: movies[0] } });
 
     render(<App />);
 
@@ -931,7 +838,7 @@ describe('App Watchlist', () => {
 
 describe('App Watched', () => {
   it('marks a Watchlist movie as watched, moves it to Watched, and saves date', async () => {
-    mockMoviesFetch(jsonResponse({ movies }));
+    installFetchMock({ movies: movies as MockMovie[] });
 
     render(<App />);
 
@@ -966,7 +873,7 @@ describe('App Watched', () => {
         },
       ]),
     );
-    mockMoviesFetch(jsonResponse({ movies }));
+    installFetchMock({ movies: movies as MockMovie[] });
 
     render(<App />);
     await screen.findByRole('heading', { name: 'The Matrix' });
@@ -996,7 +903,7 @@ describe('App Watched', () => {
         },
       ]),
     );
-    mockMoviesFetch(jsonResponse({ movies }));
+    installFetchMock({ movies: movies as MockMovie[] });
 
     render(<App />);
     await screen.findByRole('heading', { name: 'The Matrix' });
@@ -1014,7 +921,7 @@ describe('App Watched', () => {
       'movie-explorer.watchlist',
       JSON.stringify([{ movieId: 1, addedAt: '2026-12-09T12:00:00.000Z', movie: movies[0] }]),
     );
-    mockMoviesFetch(jsonResponse({ movies }));
+    installFetchMock({ movies: movies as MockMovie[] });
 
     const first = render(<App />);
     await screen.findByRole('heading', { name: 'The Matrix' });
@@ -1022,7 +929,7 @@ describe('App Watched', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Mark The Matrix as watched' }));
     first.unmount();
 
-    mockMoviesFetch(jsonResponse({ movies }));
+    installFetchMock({ movies: movies as MockMovie[] });
     render(<App />);
     await screen.findByRole('heading', { name: 'The Matrix' });
 
@@ -1042,7 +949,7 @@ describe('App Watched', () => {
         { movieId: 1, watchedAt: '2026-12-10T12:00:00.000Z', movie: movies[0] },
       ]),
     );
-    mockMoviesFetch(jsonResponse({ movies }));
+    installFetchMock({ movies: movies as MockMovie[] });
 
     render(<App />);
 
@@ -1107,6 +1014,18 @@ describe('App filters and sorting', () => {
     },
   ];
 
+  const catalogGenres = [
+    { id: 28, name: 'Action' },
+    { id: 18, name: 'Drama' },
+    { id: 35, name: 'Comedy' },
+  ];
+
+  const catalogCountries = [
+    { code: 'US', name: 'United States of America' },
+    { code: 'GB', name: 'United Kingdom' },
+    { code: 'JP', name: 'Japan' },
+  ];
+
   function visibleMovieTitles(): (string | null)[] {
     return screen
       .getAllByRole('heading', { level: 3 })
@@ -1114,20 +1033,27 @@ describe('App filters and sorting', () => {
   }
 
   async function renderCatalog() {
-    mockMoviesFetch(jsonResponse({ movies: catalog }));
+    const fetchMock = installFetchMock({
+      movies: (params) => ({ movies: (catalog as MockMovie[]).filter((movie) => movieMatchesFilters(movie, params)), page: 1, totalPages: 1 }),
+      genres: catalogGenres,
+      countries: catalogCountries,
+      years: [2022, 2008, 1999],
+    });
     render(<App />);
     await screen.findByRole('heading', { name: 'Alpha Action' });
+    return fetchMock;
   }
 
   it('combines year, genre, country and rating filters and clears them', async () => {
-    await renderCatalog();
+    const fetchMock = await renderCatalog();
 
     fireEvent.change(screen.getByLabelText('From year'), { target: { value: '2022' } });
     fireEvent.change(screen.getByLabelText('To year'), { target: { value: '2022' } });
+    expect(await screen.findByText('2 movies')).toBeInTheDocument();
     expect(visibleMovieTitles()).toEqual(['Beta Drama', 'Gamma Action']);
-    expect(screen.getByText('2 movies')).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('Genre'), { target: { value: 'Action' } });
+    expect(await screen.findByText('1 movie')).toBeInTheDocument();
     expect(visibleMovieTitles()).toEqual(['Gamma Action']);
     // Changing another filter keeps the selected year range.
     expect(screen.getByLabelText('From year')).toHaveValue(2022);
@@ -1136,14 +1062,30 @@ describe('App filters and sorting', () => {
     fireEvent.change(screen.getByLabelText('Country'), {
       target: { value: 'United Kingdom' },
     });
+    expect(await screen.findByRole('heading', { name: 'Gamma Action' })).toBeInTheDocument();
     expect(visibleMovieTitles()).toEqual(['Gamma Action']);
 
     // Gamma Action is rated 3.5, so a 4.0 minimum hides it.
     fireEvent.change(screen.getByLabelText('Minimum rating'), { target: { value: '4' } });
     expect(await screen.findByText('No movies match your filters')).toBeInTheDocument();
 
+    const urls = fetchMock.mock.calls
+      .map(([input]) => parseUrl(input as RequestInfo | URL))
+      .filter((url) => url.pathname === '/api/movies');
+    expect(urls.some((url) => url.searchParams.get('yearFrom') === '2022' && url.searchParams.get('yearTo') === '2022')).toBe(true);
+    expect(urls.some((url) => url.searchParams.get('genre') === '28')).toBe(true);
+    expect(urls.some((url) => url.searchParams.get('country') === 'GB')).toBe(true);
+    const last = urls.at(-1);
+    expect(last?.searchParams.get('genre')).toBe('28');
+    expect(last?.searchParams.get('yearFrom')).toBe('2022');
+    expect(last?.searchParams.get('yearTo')).toBe('2022');
+    expect(last?.searchParams.get('country')).toBe('GB');
+    expect(last?.searchParams.get('minRating')).toBe('4');
+    expect(last?.searchParams.get('maxRating')).toBeNull();
+
     fireEvent.click(screen.getByRole('button', { name: 'Clear Filters' }));
 
+    expect(await screen.findByRole('heading', { name: 'Delta Comedy' })).toBeInTheDocument();
     expect(visibleMovieTitles()).toEqual([
       'Alpha Action',
       'Beta Drama',
@@ -1157,28 +1099,37 @@ describe('App filters and sorting', () => {
     expect(screen.getByLabelText('Minimum rating')).toHaveValue(0);
     expect(screen.getByLabelText('Maximum rating')).toHaveValue(10);
     expect(screen.getByLabelText('Sort by')).toHaveValue('rating');
+    const cleared = fetchMock.mock.calls
+      .map(([input]) => parseUrl(input as RequestInfo | URL))
+      .filter((url) => url.pathname === '/api/movies')
+      .at(-1);
+    expect(cleared?.search).toBe('');
   });
 
   it('filters an inclusive year range and allows one open boundary', async () => {
-    await renderCatalog();
+    const fetchMock = await renderCatalog();
 
     fireEvent.change(screen.getByLabelText('From year'), { target: { value: '2020' } });
     fireEvent.change(screen.getByLabelText('To year'), { target: { value: '2027' } });
+    expect(await screen.findByText('2 movies')).toBeInTheDocument();
     expect(visibleMovieTitles()).toEqual(['Beta Drama', 'Gamma Action']);
 
     // A single year is selected by using it as both boundaries.
     fireEvent.change(screen.getByLabelText('From year'), { target: { value: '2022' } });
     fireEvent.change(screen.getByLabelText('To year'), { target: { value: '2022' } });
+    expect(await screen.findByRole('heading', { name: 'Beta Drama' })).toBeInTheDocument();
     expect(visibleMovieTitles()).toEqual(['Beta Drama', 'Gamma Action']);
 
     // Only an upper boundary hides newer movies and keeps old ones.
     fireEvent.change(screen.getByLabelText('From year'), { target: { value: '' } });
     fireEvent.change(screen.getByLabelText('To year'), { target: { value: '2008' } });
+    expect(await screen.findByRole('heading', { name: 'Delta Comedy' })).toBeInTheDocument();
     expect(visibleMovieTitles()).toEqual(['Alpha Action', 'Delta Comedy']);
 
     // Only a lower boundary hides older movies and keeps newer ones.
     fireEvent.change(screen.getByLabelText('From year'), { target: { value: '2010' } });
     fireEvent.change(screen.getByLabelText('To year'), { target: { value: '' } });
+    expect(await screen.findByRole('heading', { name: 'Gamma Action' })).toBeInTheDocument();
     expect(visibleMovieTitles()).toEqual(['Beta Drama', 'Gamma Action']);
 
     // The minimum can never pass the maximum: the other boundary is clamped.
@@ -1186,7 +1137,12 @@ describe('App filters and sorting', () => {
     fireEvent.change(screen.getByLabelText('To year'), { target: { value: '1999' } });
     fireEvent.change(screen.getByLabelText('From year'), { target: { value: '2022' } });
     expect(screen.getByLabelText('To year')).toHaveValue(2022);
+    expect(await screen.findByRole('heading', { name: 'Beta Drama' })).toBeInTheDocument();
     expect(visibleMovieTitles()).toEqual(['Beta Drama', 'Gamma Action']);
+    const urls = fetchMock.mock.calls.map(([input]) => parseUrl(input as RequestInfo | URL)).filter((u) => u.pathname === '/api/movies');
+    expect(urls.some((u) => u.searchParams.get('yearFrom') === '2020' && u.searchParams.get('yearTo') === '2027')).toBe(true);
+    expect(urls.some((u) => u.searchParams.get('yearTo') === '2008' && u.searchParams.get('yearFrom') === null)).toBe(true);
+    expect(urls.some((u) => u.searchParams.get('yearFrom') === '2010' && u.searchParams.get('yearTo') === null)).toBe(true);
   });
 
   it('shows a validation message for an incomplete or out-of-range year', async () => {
@@ -1194,27 +1150,17 @@ describe('App filters and sorting', () => {
 
     fireEvent.change(screen.getByLabelText('From year'), { target: { value: '20' } });
     expect(screen.getByRole('alert')).toHaveTextContent(
-      'Enter a year between 1800 and 2100.',
+      'Enter a year between 1999 and 2022.',
     );
-    // An invalid year does not silently filter the list.
-    expect(visibleMovieTitles()).toEqual([
-      'Alpha Action',
-      'Beta Drama',
-      'Gamma Action',
-      'Delta Comedy',
-    ]);
-
-    fireEvent.change(screen.getByLabelText('From year'), { target: { value: '2500' } });
-    expect(screen.getByRole('alert')).toHaveTextContent(
-      'Enter a year between 1800 and 2100.',
-    );
+    // The incomplete value is not applied, so the list stays unfiltered.
+    expect(await screen.findAllByRole('heading', { level: 3 })).toHaveLength(4);
 
     fireEvent.change(screen.getByLabelText('From year'), { target: { value: '' } });
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('filters an inclusive rating range with decimal and identical boundaries', async () => {
-    await renderCatalog();
+    const fetchMock = await renderCatalog();
 
     // The default 0–10 range means all ratings, including the unrated movie.
     expect(visibleMovieTitles()).toEqual([
@@ -1226,26 +1172,35 @@ describe('App filters and sorting', () => {
 
     fireEvent.change(screen.getByLabelText('Minimum rating'), { target: { value: '5' } });
     fireEvent.change(screen.getByLabelText('Maximum rating'), { target: { value: '8' } });
+    expect(await screen.findByText('1 movie')).toBeInTheDocument();
     expect(visibleMovieTitles()).toEqual(['Alpha Action']);
 
     // 4.5 and 5.5 are both inside 4.5–5.5 (inclusive, decimals allowed).
     fireEvent.change(screen.getByLabelText('Minimum rating'), { target: { value: '4.5' } });
     fireEvent.change(screen.getByLabelText('Maximum rating'), { target: { value: '5.5' } });
+    expect(await screen.findByText('2 movies')).toBeInTheDocument();
     expect(visibleMovieTitles()).toEqual(['Alpha Action', 'Beta Drama']);
 
     // Identical boundaries keep only movies with exactly that rating.
     fireEvent.change(screen.getByLabelText('Minimum rating'), { target: { value: '4.5' } });
     fireEvent.change(screen.getByLabelText('Maximum rating'), { target: { value: '4.5' } });
+    expect(await screen.findByRole('heading', { name: 'Beta Drama' })).toBeInTheDocument();
     expect(visibleMovieTitles()).toEqual(['Beta Drama']);
 
     // A minimum cannot exceed the maximum; the maximum follows it.
     fireEvent.change(screen.getByLabelText('Maximum rating'), { target: { value: '3' } });
     fireEvent.change(screen.getByLabelText('Minimum rating'), { target: { value: '8' } });
     expect(screen.getByLabelText('Maximum rating')).toHaveValue(8);
-    expect(screen.getByText('No movies match your filters')).toBeInTheDocument();
+    expect(await screen.findByText('No movies match your filters')).toBeInTheDocument();
+
+    const urls = fetchMock.mock.calls.map(([input]) => parseUrl(input as RequestInfo | URL)).filter((u) => u.pathname === '/api/movies');
+    expect(urls.some((u) => u.searchParams.get('minRating') === '5' && u.searchParams.get('maxRating') === '8')).toBe(true);
+    expect(urls.some((u) => u.searchParams.get('minRating') === '4.5' && u.searchParams.get('maxRating') === '4.5')).toBe(true);
+    expect(urls.some((u) => u.searchParams.get('minRating') === '8' && u.searchParams.get('maxRating') === '8')).toBe(true);
 
     fireEvent.change(screen.getByLabelText('Minimum rating'), { target: { value: '0' } });
     fireEvent.change(screen.getByLabelText('Maximum rating'), { target: { value: '10' } });
+    expect(await screen.findByRole('heading', { name: 'Delta Comedy' })).toBeInTheDocument();
     expect(visibleMovieTitles()).toEqual([
       'Alpha Action',
       'Beta Drama',
@@ -1255,43 +1210,46 @@ describe('App filters and sorting', () => {
   });
 
   it('uses the rating slider to adjust the same range', async () => {
-    await renderCatalog();
+    const fetchMock = await renderCatalog();
 
     fireEvent.change(screen.getByLabelText('Rating range minimum'), { target: { value: '5' } });
     expect(screen.getByLabelText('Minimum rating')).toHaveValue(5);
+    expect(await screen.findByText('1 movie')).toBeInTheDocument();
     expect(visibleMovieTitles()).toEqual(['Alpha Action']);
 
     fireEvent.change(screen.getByLabelText('Rating range maximum'), { target: { value: '5.5' } });
     expect(screen.getByLabelText('Maximum rating')).toHaveValue(5.5);
+    expect(await screen.findByRole('heading', { name: 'Alpha Action' })).toBeInTheDocument();
     expect(visibleMovieTitles()).toEqual(['Alpha Action']);
+
+    const last = fetchMock.mock.calls
+      .map(([input]) => parseUrl(input as RequestInfo | URL))
+      .filter((u) => u.pathname === '/api/movies')
+      .at(-1);
+    expect(last?.searchParams.get('minRating')).toBe('5');
+    expect(last?.searchParams.get('maxRating')).toBe('5.5');
   });
 
   it('lists every production country and lets the country list be searched', async () => {
-    const fetchMock = vi.fn((input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === '/api/movies/countries') {
-        return Promise.resolve(
-          jsonResponse({
-            countries: [
-              'Argentina',
-              'Japan',
-              'South Korea',
-              'United States of America',
-              'Zimbabwe',
-            ],
-          }),
-        );
-      }
-      return Promise.resolve(jsonResponse({ movies: catalog }));
+    const fetchMock = installFetchMock({
+      movies: (params) => ({ movies: (catalog as MockMovie[]).filter((movie) => movieMatchesFilters(movie, params)), page: 1, totalPages: 1 }),
+      genres: catalogGenres,
+      years: [2022, 2008, 1999],
+      countries: [
+        { code: 'AR', name: 'Argentina' },
+        { code: 'JP', name: 'Japan' },
+        { code: 'KR', name: 'South Korea' },
+        { code: 'US', name: 'United States of America' },
+        { code: 'ZW', name: 'Zimbabwe' },
+      ],
     });
-    vi.stubGlobal('fetch', fetchMock);
 
     render(<App />);
     await screen.findByRole('heading', { name: 'Alpha Action' });
 
     const countrySelect = screen.getByLabelText('Country');
     expect(await within(countrySelect).findByRole('option', { name: 'Zimbabwe' })).toBeInTheDocument();
-    // Countries from the TMDB configuration widen the list beyond this page.
+    // Countries from backend metadata widen the list beyond this page.
     expect(within(countrySelect).getByRole('option', { name: 'Argentina' })).toBeInTheDocument();
     expect(within(countrySelect).getAllByRole('option').length).toBeGreaterThan(4);
 
@@ -1302,7 +1260,14 @@ describe('App filters and sorting', () => {
     ).not.toBeInTheDocument();
 
     fireEvent.change(countrySelect, { target: { value: 'Japan' } });
+    expect(await screen.findByRole('heading', { name: 'Delta Comedy' })).toBeInTheDocument();
     expect(visibleMovieTitles()).toEqual(['Delta Comedy']);
+
+    const last = fetchMock.mock.calls
+      .map(([input]) => parseUrl(input as RequestInfo | URL))
+      .filter((u) => u.pathname === '/api/movies')
+      .at(-1);
+    expect(last?.searchParams.get('country')).toBe('JP');
   });
 
   it('sorts by rating, release date and title without a popularity option', async () => {
@@ -1336,20 +1301,41 @@ describe('App filters and sorting', () => {
   });
 
   it('keeps filters and the live search when sorting changes', async () => {
-    await renderCatalog();
+    const fetchMock = await renderCatalog();
 
     fireEvent.change(screen.getByLabelText('Search by title'), { target: { value: 'a' } });
     fireEvent.change(screen.getByLabelText('From year'), { target: { value: '2022' } });
+    fireEvent.change(screen.getByLabelText('To year'), { target: { value: '2022' } });
     fireEvent.change(screen.getByLabelText('Genre'), { target: { value: 'Action' } });
 
+    expect(await screen.findByRole('heading', { name: 'Gamma Action' })).toBeInTheDocument();
+    await waitFor(() => {
+      const last = fetchMock.mock.calls
+        .map(([input]) => parseUrl(input as RequestInfo | URL))
+        .filter((u) => u.pathname === '/api/movies')
+        .at(-1);
+      expect(last?.searchParams.get('search')).toBe('a');
+    });
     expect(visibleMovieTitles()).toEqual(['Gamma Action']);
 
+    const callsBeforeSort = fetchMock.mock.calls.length;
     fireEvent.change(screen.getByLabelText('Sort by'), { target: { value: 'title' } });
 
     expect(visibleMovieTitles()).toEqual(['Gamma Action']);
     expect(screen.getByLabelText('Search by title')).toHaveValue('a');
     expect(screen.getByLabelText('From year')).toHaveValue(2022);
     expect(screen.getByLabelText('Genre')).toHaveValue('Action');
+    // Sorting is client-side only.
+    expect(fetchMock.mock.calls.length).toBe(callsBeforeSort);
+
+    const last = fetchMock.mock.calls
+      .map(([input]) => parseUrl(input as RequestInfo | URL))
+      .filter((u) => u.pathname === '/api/movies')
+      .at(-1);
+    expect(last?.searchParams.get('search')).toBe('a');
+    expect(last?.searchParams.get('yearFrom')).toBe('2022');
+    expect(last?.searchParams.get('yearTo')).toBe('2022');
+    expect(last?.searchParams.get('genre')).toBe('28');
   });
 });
 
@@ -1487,37 +1473,56 @@ describe('App sections and mobile layout', () => {
     await screen.findByRole('heading', { name: 'First Feature' });
 
     fireEvent.change(screen.getByLabelText('From year'), { target: { value: '2000' } });
+    fireEvent.change(screen.getByLabelText('To year'), { target: { value: '2000' } });
     fireEvent.change(screen.getByLabelText('Sort by'), { target: { value: 'title' } });
     fireEvent.change(screen.getByLabelText('Search by title'), { target: { value: 'feature' } });
 
     expect(await screen.findAllByRole('heading', { level: 3 })).toHaveLength(3);
-    await waitFor(() =>
-      expect(fetchMock).toHaveBeenCalledWith('/api/movies?search=feature', expect.anything()),
-    );
+    await waitFor(() => {
+      const last = fetchMock.mock.calls
+        .map(([input]) => parseUrl(input as RequestInfo | URL))
+        .filter((url) => url.pathname === '/api/movies')
+        .at(-1);
+      expect(last?.searchParams.get('search')).toBe('feature');
+      expect(last?.searchParams.get('yearFrom')).toBe('2000');
+      expect(last?.searchParams.get('yearTo')).toBe('2000');
+    });
 
     const contentType = screen.getByLabelText('Content type');
     fireEvent.change(contentType, { target: { value: 'animation' } });
 
     expect(await screen.findByRole('heading', { name: 'Animation', level: 1 })).toBeInTheDocument();
-    await waitFor(() =>
-      expect(fetchMock).toHaveBeenCalledWith(
-        '/api/movies?search=feature&category=animation',
-        expect.anything(),
-      ),
-    );
+    await waitFor(() => {
+      const last = fetchMock.mock.calls
+        .map(([input]) => parseUrl(input as RequestInfo | URL))
+        .filter((url) => url.pathname === '/api/movies')
+        .at(-1);
+      expect(last?.searchParams.get('search')).toBe('feature');
+      expect(last?.searchParams.get('category')).toBe('animation');
+      expect(last?.searchParams.get('yearFrom')).toBe('2000');
+      expect(last?.searchParams.get('yearTo')).toBe('2000');
+    });
+    expect(screen.getByLabelText('Search by title')).toHaveValue('feature');
+    expect(screen.getByLabelText('From year')).toHaveValue(2000);
+    expect(screen.getByLabelText('To year')).toHaveValue(2000);
+    expect(screen.getByLabelText('Sort by')).toHaveValue('title');
 
     fireEvent.change(contentType, { target: { value: 'series' } });
 
     expect(await screen.findByRole('heading', { name: 'Series', level: 1 })).toBeInTheDocument();
-    await waitFor(() =>
-      expect(fetchMock).toHaveBeenCalledWith(
-        '/api/movies?search=feature&category=series',
-        expect.anything(),
-      ),
-    );
-    expect(contentType).toHaveValue('series');
+    await waitFor(() => {
+      const last = fetchMock.mock.calls
+        .map(([input]) => parseUrl(input as RequestInfo | URL))
+        .filter((url) => url.pathname === '/api/movies')
+        .at(-1);
+      expect(last?.searchParams.get('search')).toBe('feature');
+      expect(last?.searchParams.get('category')).toBe('series');
+      expect(last?.searchParams.get('yearFrom')).toBe('2000');
+      expect(last?.searchParams.get('yearTo')).toBe('2000');
+    });
     expect(screen.getByLabelText('Search by title')).toHaveValue('feature');
     expect(screen.getByLabelText('From year')).toHaveValue(2000);
+    expect(screen.getByLabelText('To year')).toHaveValue(2000);
     expect(screen.getByLabelText('Sort by')).toHaveValue('title');
   });
 

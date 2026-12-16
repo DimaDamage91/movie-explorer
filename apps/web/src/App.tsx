@@ -54,6 +54,7 @@ const MOVIE_GRID =
 
 // The genre and country filters use "all" to mean "no restriction".
 const ALL_FILTER = 'all';
+const EMPTY_GENRE_OPTIONS: GenreOption[] = [];
 
 type SortOption = 'rating' | 'releaseDate' | 'title';
 // The catalog arrives ordered by TMDB popularity. Rating is the sensible
@@ -1089,6 +1090,7 @@ export default function App() {
   const [yearFrom, setYearFrom] = useState('');
   const [yearTo, setYearTo] = useState('');
   const [genreFilter, setGenreFilter] = useState<string>(ALL_FILTER);
+  const genreFilterRef = useRef(genreFilter);
   const [countryFilter, setCountryFilter] = useState<string>(ALL_FILTER);
   const [countrySearch, setCountrySearch] = useState('');
   const [minRatingInput, setMinRatingInput] = useState(String(MIN_RATING));
@@ -1096,7 +1098,12 @@ export default function App() {
   const [sortBy, setSortBy] = useState<SortOption>(DEFAULT_SORT);
   // Filter options come from TMDB metadata, never from the loaded page. Genres
   // and the year range follow the selected content type; countries are shared.
-  const [genreOptions, setGenreOptions] = useState<GenreOption[]>([]);
+  const [genreMetadata, setGenreMetadata] = useState<{
+    category: CatalogCategory;
+    options: GenreOption[];
+  }>({ category: 'movies', options: EMPTY_GENRE_OPTIONS });
+  const genreOptions =
+    genreMetadata.category === catalogCategory ? genreMetadata.options : EMPTY_GENRE_OPTIONS;
   const [countryOptions, setCountryOptions] = useState<CountryOption[]>([]);
   const [yearRange, setYearRange] = useState<{ min: number; max: number }>({
     min: MIN_FILTER_YEAR,
@@ -1137,6 +1144,12 @@ export default function App() {
     saveWatched(watchedEntries);
   }, [watchedEntries]);
 
+  // The metadata request compares the selected genre with each catalog's list
+  // without refetching when a filter changes, so it reads the latest value here.
+  useEffect(() => {
+    genreFilterRef.current = genreFilter;
+  }, [genreFilter]);
+
   // Live search: after a short pause in typing, the input becomes the active search.
   // An empty input trims to an empty term, which loads the full movie list again.
   useEffect(() => {
@@ -1152,6 +1165,15 @@ export default function App() {
     return () => clearTimeout(timeout);
   }, [searchInput, activeSearch]);
 
+  const selectedGenreId =
+    genreFilter === ALL_FILTER
+      ? undefined
+      : genreOptions.find((option) => option.name === genreFilter)?.id;
+  const selectedCountryCode =
+    countryFilter === ALL_FILTER
+      ? undefined
+      : countryOptions.find((option) => option.name === countryFilter)?.code;
+
   useEffect(() => {
     const controller = new AbortController();
     const filters: CatalogFilters = {};
@@ -1160,15 +1182,8 @@ export default function App() {
     const to = parseFilterYear(yearTo);
     if (from !== null) filters.yearFrom = from;
     if (to !== null) filters.yearTo = to;
-
-    if (genreFilter !== ALL_FILTER) {
-      const genre = genreOptions.find((option) => option.name === genreFilter);
-      if (genre) filters.genreId = genre.id;
-    }
-    if (countryFilter !== ALL_FILTER) {
-      const country = countryOptions.find((option) => option.name === countryFilter);
-      if (country) filters.country = country.code;
-    }
+    if (selectedGenreId !== undefined) filters.genreId = selectedGenreId;
+    if (selectedCountryCode !== undefined) filters.country = selectedCountryCode;
 
     const min = parseRatingInput(minRatingInput);
     const max = parseRatingInput(maxRatingInput);
@@ -1206,10 +1221,8 @@ export default function App() {
     activeSearch,
     moviePage,
     catalogCategory,
-    genreFilter,
-    genreOptions,
-    countryFilter,
-    countryOptions,
+    selectedGenreId,
+    selectedCountryCode,
     yearFrom,
     yearTo,
     minRatingInput,
@@ -1218,19 +1231,29 @@ export default function App() {
 
   // Genre options and the supported year range are catalog metadata. They are
   // fetched from the backend for the selected content type and stay available
-  // while the catalog is loading, empty or filtered.
+  // while the catalog is loading, empty or filtered. Options from a previous
+  // content type are ignored until this category's metadata arrives.
   useEffect(() => {
     const controller = new AbortController();
 
-    setGenreOptions([]);
     Promise.all([
       fetchGenres(catalogCategory, controller.signal).catch(() => [] as GenreOption[]),
       fetchReleaseYears(catalogCategory, controller.signal).catch(() => [] as number[]),
     ]).then(([genres, years]) => {
       if (controller.signal.aborted) return;
-      setGenreOptions([...genres].sort((left, right) => left.name.localeCompare(right.name)));
+
+      const options = [...genres].sort((left, right) => left.name.localeCompare(right.name));
+      setGenreMetadata({ category: catalogCategory, options });
       if (years.length > 0) {
         setYearRange({ min: Math.min(...years), max: Math.max(...years) });
+      }
+
+      // A genre may not exist in the newly selected catalog. Keep the choice
+      // when the same genre name exists there; otherwise reset only that
+      // incompatible filter. Other filters, search and sorting are preserved.
+      const selected = genreFilterRef.current;
+      if (selected !== ALL_FILTER && !options.some((option) => option.name === selected)) {
+        setGenreFilter(ALL_FILTER);
       }
     });
 
@@ -1251,16 +1274,6 @@ export default function App() {
 
     return () => controller.abort();
   }, []);
-
-  // A genre may not exist in the newly selected catalog. Keep the choice when
-  // the same genre name exists there; otherwise reset only that incompatible
-  // filter. Year, rating, country, search and sorting are preserved.
-  useEffect(() => {
-    if (genreFilter === ALL_FILTER || genreOptions.length === 0) return;
-    if (!genreOptions.some((option) => option.name === genreFilter)) {
-      setGenreFilter(ALL_FILTER);
-    }
-  }, [genreFilter, genreOptions]);
 
   useEffect(() => {
     if (selectedMedia === null) return;
@@ -1942,17 +1955,17 @@ export default function App() {
                   <EmptyState
                     kind="movies"
                     title={
-                      activeSearch
-                        ? `No results for “${activeSearch}”`
-                        : catalogFiltersActive
-                          ? 'No movies match your filters'
+                      catalogFiltersActive
+                        ? 'No movies match your filters'
+                        : activeSearch
+                          ? `No results for “${activeSearch}”`
                           : 'No movies available'
                     }
                     description={
-                      activeSearch
-                        ? 'No movie title matches your search. Try a different title or clear the search.'
-                        : catalogFiltersActive
-                          ? 'Try changing the year, genre, country or rating, or clear the filters to see more movies.'
+                      catalogFiltersActive
+                        ? 'Try changing the year, genre, country or rating, or clear the filters to see more movies.'
+                        : activeSearch
+                          ? 'No movie title matches your search. Try a different title or clear the search.'
                           : 'There are no movies to show right now. Please check back later.'
                     }
                   />

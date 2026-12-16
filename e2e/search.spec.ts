@@ -22,3 +22,48 @@ test('user can search movies by title while typing', async ({ page }) => {
   await expect(page.getByText(/No results for/)).toBeVisible();
   await expect(movieCards).toHaveCount(0);
 });
+
+test('plain Series search still uses the TV search catalog', async ({ page }) => {
+  await page.goto('/');
+
+  await page.getByLabel('Content type').selectOption('series');
+  await expect(page.getByRole('heading', { level: 1, name: 'Series' })).toBeVisible();
+
+  await page.getByLabel('Search by title').fill('crown');
+
+  await expect(page.locator('main li')).toHaveCount(1);
+  await expect(page.getByRole('heading', { level: 3, name: 'The Crown' })).toBeVisible();
+});
+
+test('plain Animation search uses Discover with the Animation genre', async ({ page }) => {
+  await page.goto('/');
+
+  await page.getByLabel('Content type').selectOption('animation');
+  await expect(page.getByRole('heading', { level: 1, name: 'Animation' })).toBeVisible();
+  await expect(page.locator('main li')).toHaveCount(3);
+
+  const requestPromise = page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    if (url.pathname !== '/api/movies') return false;
+
+    const params = url.searchParams;
+    return (
+      params.get('category') === 'animation' &&
+      params.get('search') === 'balloon' &&
+      !params.has('genre') &&
+      !params.has('yearFrom') &&
+      !params.has('yearTo') &&
+      !params.has('country') &&
+      !params.has('minRating') &&
+      !params.has('maxRating')
+    );
+  });
+
+  // "balloon" appears in Up's overview, not its title: the fixture's Discover
+  // route can match it, while a plain /search/movie title query cannot.
+  await page.getByLabel('Search by title').fill('balloon');
+  await requestPromise;
+
+  await expect(page.locator('main li')).toHaveCount(1);
+  await expect(page.getByRole('heading', { level: 3, name: 'Up' })).toBeVisible();
+});
