@@ -88,6 +88,13 @@ Also keep the "API endpoints" section up to date.
 
 ## Decision log
 
+### 2026-12-17 — Series results stay TV-only at the mapping boundary
+
+- **Context:** Series already uses `/discover/tv` and `/search/tv`, but the shared page mapper accepted every upstream row and labelled it `tv`. A mixed TV endpoint response could therefore surface a movie-shaped entry in the Series catalog.
+- **Decision:** TV page mapping now rejects rows explicitly marked `media_type: 'movie'` or lacking TV-style `name`/`original_name`, and prefers TV name fields when mapping titles. Plain Series search still uses `/search/tv`; filtered Series search still uses `/discover/tv` with `first_air_date`, origin-country, rating, genre and text parameters.
+- **Alternatives:** Filtering in the browser (too late and would not protect other consumers), adding a separate TV-only catalog endpoint (would duplicate the existing category contract), or trusting every upstream TV response to be pure (leaves the reported failure mode possible).
+- **Consequences:** Series results, TV-detail enrichment, pagination and client-side sorting stay on TV data. Movie and Animation behavior is unchanged. Unit and Playwright coverage assert that movie-shaped rows are dropped and no movie endpoint is used for Series.
+
 ### 2026-12-16 — Consistent dropdown arrows and catalog heading refinements
 
 - **Context:** Native select arrows sat flush against the right edge, Series still used "Popular TV shows", and category headings were the same size/spacing as the Home section heading.

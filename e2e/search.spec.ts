@@ -30,10 +30,22 @@ test('plain Series search still uses the TV search catalog', async ({ page }) =>
   await page.getByLabel('Content type').selectOption('series');
   await expect(page.getByRole('heading', { level: 2, name: 'Series' })).toBeVisible();
 
+  const seriesSearch = page.waitForRequest((request) => {
+    const url = new URL(request.url());
+    if (url.pathname !== '/api/movies') return false;
+    return (
+      url.searchParams.get('category') === 'series' &&
+      url.searchParams.get('search') === 'crown' &&
+      !url.searchParams.has('page')
+    );
+  });
+
   await page.getByLabel('Search by title').fill('crown');
+  await seriesSearch;
 
   await expect(page.locator('main li')).toHaveCount(1);
   await expect(page.getByRole('heading', { level: 3, name: 'The Crown' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 3, name: 'The Godfather' })).toHaveCount(0);
 });
 
 test('plain Animation search uses Discover with the Animation genre', async ({ page }) => {

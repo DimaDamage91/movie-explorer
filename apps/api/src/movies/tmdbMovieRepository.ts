@@ -284,11 +284,18 @@ function mapMovie(
   if (!isRecord(item)) return null;
 
   const id = asPositiveInteger(item.id) ?? fallbackId ?? null;
+  // TV endpoints use name/original_name. Prefer them for TV results so a mixed
+  // payload cannot show a movie title inside the Series catalog.
   const title =
-    asNonEmptyString(item.title) ??
-    asNonEmptyString(item.name) ??
-    asNonEmptyString(item.original_title) ??
-    asNonEmptyString(item.original_name);
+    mediaType === 'tv'
+      ? asNonEmptyString(item.name) ??
+        asNonEmptyString(item.original_name) ??
+        asNonEmptyString(item.title) ??
+        asNonEmptyString(item.original_title)
+      : asNonEmptyString(item.title) ??
+        asNonEmptyString(item.name) ??
+        asNonEmptyString(item.original_title) ??
+        asNonEmptyString(item.original_name);
 
   if (id === null || title === null) return null;
 
@@ -331,6 +338,14 @@ function mapMovie(
   return movie;
 }
 
+// TMDB TV responses identify shows by name/original_name. Reject explicitly
+// tagged movies and movie-shaped rows here so a mixed upstream payload can
+// never leak a movie into the Series catalog.
+function isTvListResult(item: unknown): boolean {
+  if (!isRecord(item) || item.media_type === 'movie') return false;
+  return asNonEmptyString(item.name) !== null || asNonEmptyString(item.original_name) !== null;
+}
+
 function mapMoviePage(
   payload: unknown,
   imageBaseUrl: string,
@@ -341,7 +356,8 @@ function mapMoviePage(
     throw new TmdbApiError('TMDB returned an unexpected response.');
   }
 
-  const movies = payload.results
+  const results = mediaType === 'tv' ? payload.results.filter(isTvListResult) : payload.results;
+  const movies = results
     .map((entry) => mapMovie(entry, imageBaseUrl, mediaType, undefined, genreNames))
     .filter((movie): movie is Movie => movie !== null);
 

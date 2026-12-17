@@ -897,6 +897,124 @@ describe('TmdbMovieRepository category search', () => {
     expect(searchCall?.searchParams.get('query')).toBe('Breaking');
     expect(searchCall?.searchParams.get('page')).toBe('2');
   });
+
+  it('drops movie-shaped rows from TV search responses', async () => {
+    const fetchMock = createFetchMock((url) => {
+      if (url.pathname === '/3/genre/tv/list') return jsonResponse(tvGenreListBody);
+      if (url.pathname === '/3/search/tv') {
+        return jsonResponse({
+          page: 1,
+          total_pages: 1,
+          results: [
+            {
+              id: 1,
+              name: 'The Crown',
+              first_air_date: '2016-11-04',
+              overview: 'The British royal family.',
+              vote_average: 8.1,
+              popularity: 300,
+              genre_ids: [18],
+            },
+            {
+              id: 2,
+              media_type: 'movie',
+              title: 'The Matrix',
+              release_date: '1999-03-31',
+              overview: 'A hacker discovers reality.',
+              vote_average: 8.7,
+              popularity: 290,
+              genre_ids: [878],
+            },
+            {
+              id: 3,
+              title: 'Unlabeled Movie',
+              release_date: '2001-01-01',
+              overview: 'A movie-shaped row without media_type.',
+              vote_average: 7,
+              popularity: 280,
+              genre_ids: [18],
+            },
+            {
+              id: 4,
+              media_type: 'tv',
+              name: 'The Crown Documentary',
+              first_air_date: '2020-01-01',
+              overview: 'A documentary about the series.',
+              vote_average: 7.5,
+              popularity: 270,
+              genre_ids: [18],
+            },
+          ],
+        });
+      }
+      if (url.pathname === '/3/tv/1' || url.pathname === '/3/tv/4') {
+        const id = url.pathname === '/3/tv/1' ? 1 : 4;
+        return jsonResponse({ id, episode_run_time: [60] });
+      }
+      return jsonResponse({ status_message: 'Not found' }, 404);
+    });
+    const repository = new TmdbMovieRepository({ apiKey: 'test-key', fetch: fetchMock });
+
+    const result = await repository.searchMovies('crown', 1, 'series');
+
+    expect(
+      result.movies.map((movie) => ({ title: movie.title, mediaType: movie.mediaType })),
+    ).toEqual([
+      { title: 'The Crown', mediaType: 'tv' },
+      { title: 'The Crown Documentary', mediaType: 'tv' },
+    ]);
+
+    const requestedPaths = fetchMock.mock.calls.map(
+      ([input]) => new URL(String(input)).pathname,
+    );
+    expect(requestedPaths).toContain('/3/search/tv');
+    expect(requestedPaths).not.toContain('/3/search/movie');
+    expect(requestedPaths).not.toContain('/3/discover/movie');
+    expect(requestedPaths).not.toContain('/3/movie/2');
+    expect(requestedPaths).not.toContain('/3/movie/3');
+  });
+
+  it('applies Series search filters through Discover TV only', async () => {
+    const fetchMock = createFetchMock((url) => {
+      if (url.pathname === '/3/genre/tv/list') return jsonResponse(tvGenreListBody);
+      if (url.pathname === '/3/discover/tv') {
+        return jsonResponse({ page: 2, total_pages: 2, results: [] });
+      }
+      return jsonResponse({ status_message: 'Not found' }, 404);
+    });
+    const repository = new TmdbMovieRepository({ apiKey: 'test-key', fetch: fetchMock });
+
+    const result = await repository.searchMovies('crown', 2, 'series', {
+      genreId: 18,
+      yearFrom: 2010,
+      yearTo: 2020,
+      country: 'GB',
+      minRating: 7,
+      maxRating: 9,
+    });
+
+    expect(result).toEqual({ movies: [], page: 2, totalPages: 2 });
+
+    const requestedPaths = fetchMock.mock.calls.map(
+      ([input]) => new URL(String(input)).pathname,
+    );
+    expect(requestedPaths).toContain('/3/discover/tv');
+    expect(requestedPaths).not.toContain('/3/search/tv');
+    expect(requestedPaths).not.toContain('/3/search/movie');
+    expect(requestedPaths).not.toContain('/3/discover/movie');
+
+    const discoverCall = fetchMock.mock.calls
+      .map(([input]) => new URL(String(input)))
+      .find((url) => url.pathname === '/3/discover/tv');
+    expect(discoverCall?.searchParams.get('with_text_query')).toBe('crown');
+    expect(discoverCall?.searchParams.get('with_genres')).toBe('18');
+    expect(discoverCall?.searchParams.get('first_air_date.gte')).toBe('2010-01-01');
+    expect(discoverCall?.searchParams.get('first_air_date.lte')).toBe('2020-12-31');
+    expect(discoverCall?.searchParams.get('with_origin_country')).toBe('GB');
+    expect(discoverCall?.searchParams.get('vote_average.gte')).toBe('7');
+    expect(discoverCall?.searchParams.get('vote_average.lte')).toBe('9');
+    expect(discoverCall?.searchParams.get('page')).toBe('2');
+  });
 });
 
 describe('TmdbMovieRepository movie details', () => {
