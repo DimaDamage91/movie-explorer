@@ -75,7 +75,7 @@ test.describe('desktop layout', () => {
     await expect(page.getByRole('heading', { level: 2, name: 'Movies' })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Featured movie' })).toHaveCount(0);
 
-    await page.getByRole('button', { name: 'Movie Explorer' }).click();
+    await page.getByRole('button', { name: 'MovieNote' }).click();
     await expect(page.getByRole('region', { name: 'Featured movie' })).toBeVisible();
 
     const gridColumns = await page

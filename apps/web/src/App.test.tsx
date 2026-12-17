@@ -206,6 +206,18 @@ describe('App', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Loading movies…');
   });
 
+  it('renders the MovieNote brand with the clapperboard logo', () => {
+    mockMoviesFetch(new Promise<Response>(() => {}));
+
+    render(<App />);
+
+    const brand = screen.getByRole('button', { name: 'MovieNote' });
+    expect(brand).toHaveTextContent('MovieNote');
+    const logo = brand.querySelector('svg');
+    expect(logo).toHaveAttribute('viewBox', '0 0 24 24');
+    expect(logo?.querySelectorAll('path').length).toBeGreaterThan(1);
+  });
+
   it('renders the movie list when the API responds', async () => {
     const fetchMock = installFetchMock({ movies: movies as MockMovie[] });
 

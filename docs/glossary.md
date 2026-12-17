@@ -1,6 +1,6 @@
 # Glossary
 
-The words of the Movie Explorer domain and what they mean in this app. Use these exact words in requirements, UI texts, code, and tests.
+The words of the MovieNote domain and what they mean in this app. Use these exact words in requirements, UI texts, code, and tests.
 
 ## Terms
 

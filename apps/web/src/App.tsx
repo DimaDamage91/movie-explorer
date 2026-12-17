@@ -379,6 +379,28 @@ function FilmIcon({ className = '' }: { className?: string }) {
   );
 }
 
+// Minimal clapperboard used only for the product brand. The orange tile in the
+// header supplies the primary colour; this icon stays monochrome so it scales
+// cleanly and matches the other line icons.
+function ClapperboardIcon({ className = '' }: { className?: string }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+    >
+      <rect x="3" y="10" width="18" height="10" rx="2" />
+      <path d="M3 10 6.5 4.5H21L17.5 10H3Z" />
+      <path d="M10.5 4.5 7 10M14.5 4.5 11 10M18.5 4.5 15 10" />
+    </svg>
+  );
+}
+
 function PosterFrame({
   movie,
   className = '',
@@ -1658,9 +1680,9 @@ export default function App() {
               aria-hidden="true"
               className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent text-graphite-deep shadow-glow"
             >
-              <FilmIcon className="h-5 w-5" />
+              <ClapperboardIcon className="h-5 w-5" />
             </span>
-            <span className="text-lg font-bold tracking-tight text-ink">Movie Explorer</span>
+            <span className="text-lg font-bold tracking-tight text-ink">MovieNote</span>
           </button>
 
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center lg:justify-end">

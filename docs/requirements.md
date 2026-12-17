@@ -2,7 +2,7 @@
 
 ## 1. Product overview
 
-**Movie Explorer** is a web application for discovering movies, keeping a personal Watchlist, and remembering what you have already watched.
+**MovieNote** is a web application for discovering movies, keeping a personal Watchlist, and remembering what you have already watched.
 
 The MVP lets a person browse movies, search by title, view key details for a movie, add movies to a Watchlist, mark movies as watched, and look back at the Watched list. The goal is a small but complete experience: a user can find a movie, learn about it, and return to it later.
 

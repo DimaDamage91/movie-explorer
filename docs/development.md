@@ -16,7 +16,7 @@ Practical instructions for running, testing and debugging the project.
 │   │   ├── tsconfig.build.json production build (src → dist)
 │   │   └── eslint.config.js
 │   └── web/                    React frontend
-│       ├── src/App.tsx         Movie Explorer UI (list, search, details, lists)
+│       ├── src/App.tsx         MovieNote UI (list, search, details, lists)
 │       ├── src/api.ts          functions that call the backend
 │       ├── src/App.test.tsx    component tests (Vitest + React Testing Library)
 │       ├── src/test/setup.ts   test setup (jest-dom matchers, cleanup)

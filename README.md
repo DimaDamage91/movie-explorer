@@ -1,6 +1,6 @@
-# Movie Explorer
+# MovieNote
 
-A full-stack Movie Explorer for browsing popular movies, searching by title, viewing details, keeping a Watchlist and remembering what you have watched. Movie data comes from [The Movie Database (TMDB)](https://developer.themoviedb.org/docs) through the Express backend; the browser never sees the TMDB credentials.
+A full-stack MovieNote for browsing popular movies, searching by title, viewing details, keeping a Watchlist and remembering what you have watched. Movie data comes from [The Movie Database (TMDB)](https://developer.themoviedb.org/docs) through the Express backend; the browser never sees the TMDB credentials.
 
 The project uses an AI-ready React + Express starter with tests and a configured OpenCode environment: requirements → plan → code → checks → deploy.
 
