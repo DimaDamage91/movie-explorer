@@ -145,16 +145,39 @@ npm start
 
 ## Deploy to Render
 
-MovieNote is one Node.js web service on Render:
+MovieNote is one Node.js web service on Render. It uses your **existing
+PostgreSQL database** through the `DATABASE_URL` environment variable. No new
+database, no provider change and no repository-level Render configuration file
+are needed.
 
-1. Create a PostgreSQL database (for example Neon) and copy its connection string. Avoid Render's free PostgreSQL because it expires after 30 days.
-2. In Render, create a **Web Service** from the repository with:
-   - Build command: `npm ci --include=dev && npm run build`
-   - Start command: `npm start`
-   - Runtime: Node.js 22.18 or newer.
-3. Add environment variables in the Render dashboard: `DATABASE_URL`, `TMDB_ACCESS_TOKEN` (or `TMDB_API_KEY`), and optional `TMDB_*` overrides. Never commit them. Render supplies `PORT`.
-4. On first start the API runs the migrations automatically. Check the logs for `API server listening`. The same service serves the frontend and `/api/*` on one origin, so no CORS or separate frontend deployment is needed.
-5. Verify by signing up in the deployed app, then redeploy manually and confirm the account and saved Library are still there. Use a separate database/branch for experiments.
+**Registration fails with `Account storage is not configured` whenever
+`DATABASE_URL` is missing or blank in the API process environment.** That is the
+only condition that produces this error: `getPool()` throws
+`DatabaseNotConfiguredError` before any query, and the auth/library routes
+report `503` with that message. The API deliberately does this instead of
+storing accounts in memory or in the browser. A local `.env` is gitignored, so
+the value must be present in the deployed service's environment.
+
+1. Keep the existing Render Web Service settings: build command
+   `npm ci --include=dev && npm run build`, start command `npm start`, runtime
+   Node.js 22.18 or newer. Render supplies `PORT`; do not set it manually.
+2. Make sure `DATABASE_URL` in that service's Environment is the connection
+   string of your existing Neon database (non-empty, no trailing whitespace).
+   TLS is enabled automatically for Neon hosts; `DATABASE_SSL=true` can force it
+   for other hosted providers. Keep `TMDB_ACCESS_TOKEN` (or `TMDB_API_KEY`) set
+   as well. Never commit these values.
+3. Deploy. On startup the API runs the idempotent migrations automatically
+   (`users`, `sessions`, `library_entries`, `viewing_history`). Check the logs
+   for `API server listening on ...`. A migration failure is logged as
+   `Database migration failed` and prevents the server from starting.
+4. Verify by signing up in the deployed app, then redeploy and confirm the
+   account and saved Library are still there. The same service serves the
+   frontend and `/api/*` on one origin, so no CORS or separate frontend
+   deployment is needed.
+
+If registration still fails, open the service logs: the `503` response body
+contains the actionable configuration error, and connection/SSL failures are
+logged as migration or request errors.
 
 ## How the frontend talks to the backend
 
@@ -247,6 +270,23 @@ Errors such as `EADDRINUSE: address already in use :::3001` or `Port 5173 is alr
   API_PORT=4001 WEB_PORT=5174 npm run dev
   ```
   PowerShell: `$env:API_PORT=4001; $env:WEB_PORT=5174; npm run dev`
+
+### "Account storage is not configured" when creating an account
+
+This is a configuration error, not a bug in the account form. The API returns
+`503` because `DATABASE_URL` is missing or blank in the **API process
+environment**. Guest browsing still works.
+
+1. Local: check that the repository-root `.env` (created from `.env.example`)
+   contains a non-empty `DATABASE_URL` and that PostgreSQL is running. Restart
+   `npm run dev` or `npm start` after changing it. Run `npm run db:migrate` to
+   create the tables.
+2. Render: set `DATABASE_URL` on the **web service** to the connection string of
+   the existing Neon database, and leave the rest of the service configuration
+   as it is. Redeploy.
+3. If the value is set but requests fail differently, check the service logs for
+   connection or SSL errors. Hosted connection strings that require TLS are
+   detected automatically; `DATABASE_SSL=true` can force it.
 
 ### The page says "Cannot reach the API"
 
