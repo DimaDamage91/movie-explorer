@@ -34,9 +34,11 @@ export function getPool(): Pool {
   if (!isDatabaseConfigured()) throw new DatabaseNotConfiguredError();
   if (pool === null) {
     const connectionString = process.env.DATABASE_URL as string;
+    // Hosted Postgres providers such as Neon require TLS. Certificate
+    // verification stays enabled so the connection is protected against MITM.
     pool = new Pool({
       connectionString,
-      ...(shouldUseSsl(connectionString) ? { ssl: { rejectUnauthorized: false } } : {}),
+      ...(shouldUseSsl(connectionString) ? { ssl: true } : {}),
     });
   }
   return pool;

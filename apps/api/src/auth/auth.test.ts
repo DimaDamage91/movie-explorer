@@ -1,5 +1,5 @@
 import request from 'supertest';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { app } from '../server.ts';
 import type { Movie } from '../movies/types.ts';
 import { SESSION_COOKIE } from './routes.ts';
@@ -144,6 +144,72 @@ describe('authentication', () => {
 
     const write = await request(app).post('/api/library/watchlist').send({ movie });
     expect(write.status).toBe(401);
+  });
+});
+
+describe('origin protection for state-changing requests', () => {
+  const originalAppOrigin = process.env.APP_ORIGIN;
+
+  afterEach(() => {
+    if (originalAppOrigin === undefined) {
+      delete process.env.APP_ORIGIN;
+    } else {
+      process.env.APP_ORIGIN = originalAppOrigin;
+    }
+  });
+
+  it('rejects unsafe auth and library requests from an untrusted origin', async () => {
+    const registrationResponse = await request(app)
+      .post('/api/auth/register')
+      .set('Origin', 'https://evil.example')
+      .send(registration());
+    expect(registrationResponse.status).toBe(403);
+    expect(registrationResponse.body).toEqual({ error: 'Origin is not allowed' });
+
+    const loginResponse = await request(app)
+      .post('/api/auth/login')
+      .set('Origin', 'https://evil.example')
+      .send({ email: 'nobody@example.com', password: 'a-secure-password' });
+    expect(loginResponse.status).toBe(403);
+
+    const agent = request.agent(app);
+    await agent.post('/api/auth/register').send(registration());
+
+    const blockedWrite = await agent
+      .post('/api/library/watchlist')
+      .set('Origin', 'https://evil.example')
+      .send({ movie });
+    expect(blockedWrite.status).toBe(403);
+    expect((await agent.get('/api/library')).body.watchlist).toEqual([]);
+
+    const blockedLogout = await agent.post('/api/auth/logout').set('Origin', 'https://evil.example');
+    expect(blockedLogout.status).toBe(403);
+    const stillSignedIn = await agent.get('/api/auth/me');
+    expect(stillSignedIn.status).toBe(200);
+  });
+
+  it('allows trusted same-origin requests and configured deployed origins', async () => {
+    const trustedOrigin = 'https://movienote.example';
+
+    const sameOrigin = await request(app)
+      .post('/api/auth/register')
+      .set('Host', 'movienote.example')
+      .set('X-Forwarded-Proto', 'https')
+      .set('Origin', trustedOrigin)
+      .send(registration());
+    expect(sameOrigin.status).toBe(201);
+
+    process.env.APP_ORIGIN = trustedOrigin;
+    const configuredOrigin = await request(app)
+      .post('/api/auth/register')
+      .set('Origin', trustedOrigin)
+      .send(registration());
+    expect(configuredOrigin.status).toBe(201);
+  });
+
+  it('allows requests without an Origin header to preserve legitimate non-browser calls', async () => {
+    const response = await request(app).post('/api/auth/register').send(registration());
+    expect(response.status).toBe(201);
   });
 });
 

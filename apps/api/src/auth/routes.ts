@@ -12,6 +12,73 @@ import type { AuthUser } from './types.ts';
 
 export const SESSION_COOKIE = 'movienote_session';
 
+const UNSAFE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
+function requestHost(request: Request): string | null {
+  return request.header('x-forwarded-host')?.split(',')[0]?.trim() || request.header('host') || null;
+}
+
+function requestOrigin(request: Request): string | null {
+  const forwardedProto = request.header('x-forwarded-proto')?.split(',')[0]?.trim();
+  const protocol = forwardedProto || request.protocol;
+  const host = requestHost(request);
+  if (!host) return null;
+  return `${protocol}://${host}`;
+}
+
+function isAllowedOrigin(origin: string, request: Request): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(origin);
+  } catch {
+    return false;
+  }
+
+  const selfOrigin = requestOrigin(request);
+  if (selfOrigin && origin === selfOrigin) return true;
+
+  // Behind TLS-terminating proxies Express may see http while the browser
+  // origin is https. A matching host means the request targets this app.
+  const host = requestHost(request);
+  if (host && parsed.host === host) return true;
+
+  const configured = process.env.APP_ORIGIN;
+  if (configured) {
+    const allowed = configured
+      .split(',')
+      .map((value) => value.trim())
+      .filter(Boolean);
+    if (allowed.includes(origin)) return true;
+  }
+
+  // Local development: allow web dev server origins on loopback.
+  const hostname = parsed.hostname;
+  const isLoopback = hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '::1';
+  return isLoopback;
+}
+
+export function requireTrustedOrigin(request: Request, response: Response, next: NextFunction) {
+  if (!UNSAFE_METHODS.has(request.method.toUpperCase())) {
+    next();
+    return;
+  }
+
+  const originHeader = request.header('origin');
+  if (!originHeader) {
+    // Non-browser or same-origin requests may omit Origin; reject only when an
+    // Origin is present and untrusted, preserving legitimate app requests.
+    next();
+    return;
+  }
+
+  if (isAllowedOrigin(originHeader, request)) {
+    next();
+    return;
+  }
+
+  response.status(403).json({ error: 'Origin is not allowed' });
+}
+
 function cookieOptions() {
   return {
     httpOnly: true,
@@ -87,7 +154,7 @@ function authenticatedUser(response: Response): AuthUser {
 }
 
 export function registerAuthRoutes(app: Express): void {
-  app.post('/api/auth/register', async (request, response) => {
+  app.post('/api/auth/register', requireTrustedOrigin, async (request, response) => {
     try {
       sendAuthResult(response, 201, await authService.register(request.body));
     } catch (error) {
@@ -95,7 +162,7 @@ export function registerAuthRoutes(app: Express): void {
     }
   });
 
-  app.post('/api/auth/login', async (request, response) => {
+  app.post('/api/auth/login', requireTrustedOrigin, async (request, response) => {
     try {
       sendAuthResult(response, 200, await authService.login(request.body));
     } catch (error) {
@@ -103,7 +170,7 @@ export function registerAuthRoutes(app: Express): void {
     }
   });
 
-  app.post('/api/auth/logout', async (request, response) => {
+  app.post('/api/auth/logout', requireTrustedOrigin, async (request, response) => {
     // Clearing the cookie must succeed even when account storage is unavailable.
     try {
       await authService.logout(readSessionToken(request));

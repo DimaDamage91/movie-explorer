@@ -1937,9 +1937,9 @@ export default function App() {
             </button>
           </nav>
 
-          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center lg:flex-nowrap lg:justify-end lg:justify-self-end">
+          <div className="flex flex-row items-center justify-between gap-3 sm:gap-4 lg:flex-nowrap lg:justify-end lg:justify-self-end">
             {showSearch && (
-              <div role="search" className="relative w-full sm:w-44 md:w-52 lg:w-52 xl:w-56">
+              <div role="search" className="relative min-w-0 flex-1 sm:w-44 sm:flex-none md:w-52 lg:w-52 xl:w-56">
                 <label htmlFor="movie-search" className="sr-only">
                   Search by title
                 </label>
@@ -1967,12 +1967,12 @@ export default function App() {
             )}
 
             {authStatus !== 'checking' && authPage === null && (
-              <div className="flex min-w-0 items-center gap-2 sm:shrink-0">
+              <div className="ml-auto flex min-w-0 shrink-0 items-center gap-2 lg:ml-0">
                 {authUser ? (
                   <>
                     <span
                       aria-live="polite"
-                      className="max-w-[10rem] truncate text-xs font-medium text-muted sm:max-w-[8rem] lg:max-w-[7rem] xl:max-w-[10rem]"
+                      className="max-w-[7rem] truncate text-xs font-medium text-muted sm:max-w-[8rem] md:max-w-[10rem] lg:max-w-[7rem] xl:max-w-[10rem]"
                     >
                       Hi, {authUser.firstName}
                     </span>
