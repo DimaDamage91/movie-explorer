@@ -1892,11 +1892,11 @@ export default function App() {
   return (
     <div className="min-h-screen bg-graphite text-ink">
       <header className="sticky top-0 z-40 border-b border-line/70 bg-graphite-deep/85 backdrop-blur-md">
-        <div className="mx-auto grid max-w-7xl grid-cols-1 gap-4 px-4 py-4 sm:px-6 lg:grid-cols-[auto_1fr_auto] lg:items-center">
+        <div className="mx-auto grid max-w-7xl grid-cols-1 gap-4 px-4 py-4 sm:px-6 lg:grid-cols-[1fr_auto_1fr] lg:items-center lg:gap-6">
           <button
             type="button"
             onClick={handleGoHome}
-            className={`flex w-fit items-center gap-3 rounded-lg ${FOCUS_RING}`}
+            className={`flex w-fit items-center gap-3 rounded-lg justify-self-start ${FOCUS_RING}`}
           >
             <span
               aria-hidden="true"
@@ -1937,9 +1937,9 @@ export default function App() {
             </button>
           </nav>
 
-          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center lg:justify-end lg:justify-self-end">
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center lg:flex-nowrap lg:justify-end lg:justify-self-end">
             {showSearch && (
-              <div role="search" className="relative w-full sm:w-72 lg:w-80">
+              <div role="search" className="relative w-full sm:w-44 md:w-52 lg:w-52 xl:w-56">
                 <label htmlFor="movie-search" className="sr-only">
                   Search by title
                 </label>
@@ -1972,14 +1972,14 @@ export default function App() {
                   <>
                     <span
                       aria-live="polite"
-                      className="max-w-[10rem] truncate text-xs font-medium text-muted sm:max-w-[8rem] lg:max-w-[10rem]"
+                      className="max-w-[10rem] truncate text-xs font-medium text-muted sm:max-w-[8rem] lg:max-w-[7rem] xl:max-w-[10rem]"
                     >
                       Hi, {authUser.firstName}
                     </span>
                     <button
                       type="button"
                       onClick={() => void handleLogout()}
-                      className={`${SECONDARY_BUTTON} px-3 py-1.5 text-xs`}
+                      className={`${SECONDARY_BUTTON} shrink-0 px-3 py-1.5 text-xs`}
                     >
                       Log out
                     </button>
@@ -1989,14 +1989,14 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => handleOpenAuth('signin')}
-                      className={`${SECONDARY_BUTTON} px-3 py-1.5 text-xs`}
+                      className={`${SECONDARY_BUTTON} shrink-0 px-3 py-1.5 text-xs`}
                     >
                       Sign in
                     </button>
                     <button
                       type="button"
                       onClick={() => handleOpenAuth('signup')}
-                      className={`${PRIMARY_BUTTON} px-3 py-1.5 text-xs`}
+                      className={`${PRIMARY_BUTTON} shrink-0 px-3 py-1.5 text-xs`}
                     >
                       Sign up
                     </button>
