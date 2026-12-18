@@ -2,6 +2,9 @@ import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express, { type Express, type Response } from 'express';
+import { registerAuthRoutes } from './auth/routes.ts';
+import { runMigrations } from './db.ts';
+import { registerLibraryRoutes } from './library/routes.ts';
 import { movieService } from './movies/movieService.ts';
 import { TmdbApiError, TmdbConfigurationError } from './movies/tmdbMovieRepository.ts';
 import type {
@@ -97,6 +100,9 @@ export const app = express();
 
 // Parse JSON request bodies (needed as soon as you add POST/PUT endpoints).
 app.use(express.json());
+
+registerAuthRoutes(app);
+registerLibraryRoutes(app);
 
 app.get('/api/version', (_request, response) => {
   response.json({ name: packageInfo.name, version: packageInfo.version });
@@ -300,10 +306,19 @@ if (import.meta.main) {
     console.log(`Serving the frontend from ${webDist}`);
   }
 
-  app.listen(port, (error) => {
-    // Express 5 reports startup problems here, for example "port already in use".
-    if (error) throw error;
+  // Idempotent migrations run before the server accepts requests when a real
+  // PostgreSQL connection string is configured.
+  runMigrations()
+    .then(() => {
+      app.listen(port, (error) => {
+        // Express 5 reports startup problems here, for example "port already in use".
+        if (error) throw error;
 
-    console.log(`API server listening on http://localhost:${port}`);
-  });
+        console.log(`API server listening on http://localhost:${port}`);
+      });
+    })
+    .catch((error: unknown) => {
+      console.error('Database migration failed', error);
+      process.exitCode = 1;
+    });
 }

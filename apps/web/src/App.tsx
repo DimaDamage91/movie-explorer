@@ -1,4 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
+import AuthPage, { type AuthMode } from './AuthPage.tsx';
+import {
+  fetchCurrentUser,
+  loginUser,
+  logoutUser,
+  registerUser,
+  type AuthUser,
+  type RegistrationInput,
+} from './auth.ts';
 import {
   fetchCountries,
   fetchGenres,
@@ -19,14 +28,32 @@ import {
   loadWatchlist,
   removeFromWatchlist,
   saveWatchlist,
+  WATCHLIST_STORAGE_KEY,
   type WatchlistEntry,
 } from './watchlist.ts';
+import {
+  addHistory,
+  HISTORY_STORAGE_KEY,
+  loadHistory,
+  saveHistory,
+  type HistoryEntry,
+} from './history.ts';
+import {
+  addLibraryWatchlist,
+  fetchLibrary,
+  importGuestLibrary,
+  markLibraryWatched,
+  recordLibraryHistory,
+  removeLibraryWatched,
+  removeLibraryWatchlist,
+} from './library.ts';
 import {
   addWatched,
   isWatched,
   loadWatched,
   removeWatched,
   saveWatched,
+  WATCHED_STORAGE_KEY,
   type WatchedEntry,
 } from './watched.ts';
 
@@ -84,6 +111,27 @@ function formatReleaseYear(releaseYear: number | null): string {
 
 function formatMovieCount(count: number): string {
   return count === 1 ? '1 movie' : `${count} movies`;
+}
+
+function clearGuestLibrary(): void {
+  window.localStorage.removeItem(WATCHLIST_STORAGE_KEY);
+  window.localStorage.removeItem(WATCHED_STORAGE_KEY);
+  window.localStorage.removeItem(HISTORY_STORAGE_KEY);
+}
+
+function withWatchlistEntry(entries: WatchlistEntry[], entry: WatchlistEntry): WatchlistEntry[] {
+  return [
+    ...removeFromWatchlist(entries, entry.movieId, entry.movie.mediaType),
+    entry,
+  ];
+}
+
+function withWatchedEntry(entries: WatchedEntry[], entry: WatchedEntry): WatchedEntry[] {
+  return [...removeWatched(entries, entry.movieId, entry.movie.mediaType), entry];
+}
+
+function errorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error && error.message !== '' ? error.message : fallback;
 }
 
 function formatRating(rating: number | null): string {
@@ -379,10 +427,10 @@ function FilmIcon({ className = '' }: { className?: string }) {
   );
 }
 
-// Minimal clapperboard used only for the product brand. The orange tile in the
+// Minimal camera used only for the product brand. The orange tile in the
 // header supplies the primary colour; this icon stays monochrome so it scales
 // cleanly and matches the other line icons.
-function ClapperboardIcon({ className = '' }: { className?: string }) {
+function CameraIcon({ className = '' }: { className?: string }) {
   return (
     <svg
       aria-hidden="true"
@@ -394,9 +442,8 @@ function ClapperboardIcon({ className = '' }: { className?: string }) {
       strokeLinejoin="round"
       className={className}
     >
-      <rect x="3" y="10" width="18" height="10" rx="2" />
-      <path d="M3 10 6.5 4.5H21L17.5 10H3Z" />
-      <path d="M10.5 4.5 7 10M14.5 4.5 11 10M18.5 4.5 15 10" />
+      <path d="M4 8h3l1.5-2h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z" />
+      <circle cx="12" cy="13.5" r="3.5" />
     </svg>
   );
 }
@@ -1120,6 +1167,12 @@ export default function App() {
   const [minRatingInput, setMinRatingInput] = useState(String(MIN_RATING));
   const [maxRatingInput, setMaxRatingInput] = useState(String(MAX_RATING));
   const [sortBy, setSortBy] = useState<SortOption>(DEFAULT_SORT);
+
+  const [authStatus, setAuthStatus] = useState<'checking' | 'guest' | 'authenticated'>('checking');
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [authPage, setAuthPage] = useState<AuthMode | null>(null);
+  const [libraryError, setLibraryError] = useState<string | null>(null);
+
   // Filter options come from TMDB metadata, never from the loaded page. Genres
   // and the year range follow the selected content type; countries are shared.
   const [genreMetadata, setGenreMetadata] = useState<{
@@ -1153,6 +1206,7 @@ export default function App() {
 
   const [watchlistEntries, setWatchlistEntries] = useState<WatchlistEntry[]>(() => loadWatchlist());
   const [watchedEntries, setWatchedEntries] = useState<WatchedEntry[]>(() => loadWatched());
+  const [historyEntries, setHistoryEntries] = useState<HistoryEntry[]>(() => loadHistory());
   // Movie ids that were already looked up, so a failed lookup is not retried on
   // every render and switching views does not send duplicate requests.
   const attemptedMetadata = useRef<Set<string>>(new Set());
@@ -1161,12 +1215,56 @@ export default function App() {
   const metadataController = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    saveWatchlist(watchlistEntries);
-  }, [watchlistEntries]);
+    // Signed-in libraries live in PostgreSQL; localStorage is only the guest
+    // fallback and a one-time import source after authentication.
+    if (authStatus !== 'authenticated') saveWatchlist(watchlistEntries);
+  }, [watchlistEntries, authStatus]);
 
   useEffect(() => {
-    saveWatched(watchedEntries);
-  }, [watchedEntries]);
+    if (authStatus !== 'authenticated') saveWatched(watchedEntries);
+  }, [watchedEntries, authStatus]);
+
+  useEffect(() => {
+    if (authStatus !== 'authenticated') saveHistory(historyEntries);
+  }, [historyEntries, authStatus]);
+
+  // Restore the session from the HttpOnly cookie on every fresh page load.
+  useEffect(() => {
+    const controller = new AbortController();
+
+    fetchCurrentUser(controller.signal)
+      .then(async (user) => {
+        if (controller.signal.aborted) return;
+        if (user === null) {
+          setAuthUser(null);
+          setAuthStatus('guest');
+          return;
+        }
+
+        setAuthUser(user);
+        setAuthStatus('authenticated');
+
+        try {
+          const data = await fetchLibrary(controller.signal);
+          if (controller.signal.aborted) return;
+          setWatchlistEntries(data.watchlist);
+          setWatchedEntries(data.watched);
+          setHistoryEntries(data.history);
+        } catch {
+          if (!controller.signal.aborted) {
+            setLibraryError('Could not load your saved library');
+          }
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setAuthUser(null);
+          setAuthStatus('guest');
+        }
+      });
+
+    return () => controller.abort();
+  }, []);
 
   // The metadata request compares the selected genre with each catalog's list
   // without refetching when a filter changes, so it reads the latest value here.
@@ -1361,14 +1459,53 @@ export default function App() {
 
   function handleAddToWatchlist(movie: Movie) {
     if (isWatched(watchedEntries, movie.id, movie.mediaType)) return;
+
+    if (authUser) {
+      void addLibraryWatchlist(movie)
+        .then((entry) => {
+          setWatchlistEntries((current) => withWatchlistEntry(current, entry));
+        })
+        .catch((error: unknown) => {
+          setLibraryError(errorMessage(error, 'Could not add the movie to your Watchlist'));
+        });
+      return;
+    }
+
     setWatchlistEntries((current) => addToWatchlist(current, movie));
   }
 
   function handleRemoveFromWatchlist(movie: Movie) {
+    if (authUser) {
+      void removeLibraryWatchlist(movie)
+        .then(() => {
+          setWatchlistEntries((current) =>
+            removeFromWatchlist(current, movie.id, movie.mediaType),
+          );
+        })
+        .catch((error: unknown) => {
+          setLibraryError(errorMessage(error, 'Could not remove the movie from your Watchlist'));
+        });
+      return;
+    }
+
     setWatchlistEntries((current) => removeFromWatchlist(current, movie.id, movie.mediaType));
   }
 
   function handleMarkAsWatched(movie: Movie) {
+    if (authUser) {
+      void markLibraryWatched(movie)
+        .then((entry) => {
+          setWatchlistEntries((current) =>
+            removeFromWatchlist(current, movie.id, movie.mediaType),
+          );
+          setWatchedEntries((current) => withWatchedEntry(current, entry));
+        })
+        .catch((error: unknown) => {
+          setLibraryError(errorMessage(error, 'Could not mark the movie as watched'));
+        });
+      return;
+    }
+
     const watchedAt = new Date().toISOString();
     setWatchlistEntries((current) =>
       removeFromWatchlist(current, movie.id, movie.mediaType),
@@ -1377,6 +1514,17 @@ export default function App() {
   }
 
   function handleRemoveFromWatched(movie: Movie) {
+    if (authUser) {
+      void removeLibraryWatched(movie)
+        .then(() => {
+          setWatchedEntries((current) => removeWatched(current, movie.id, movie.mediaType));
+        })
+        .catch((error: unknown) => {
+          setLibraryError(errorMessage(error, 'Could not remove the movie from Watched'));
+        });
+      return;
+    }
+
     setWatchedEntries((current) => removeWatched(current, movie.id, movie.mediaType));
   }
 
@@ -1486,6 +1634,14 @@ export default function App() {
   }
 
   function handleOpenMovie(movie: Movie) {
+    if (authUser) {
+      void recordLibraryHistory(movie).catch(() => {
+        // A history write failure must not block the details view.
+      });
+    } else {
+      setHistoryEntries((current) => addHistory(current, movie));
+    }
+
     setSelectedMedia({ id: movie.id, mediaType: movie.mediaType ?? 'movie' });
     setDetailsReloadToken(0);
     setMovieDetailsStatus({ state: 'loading' });
@@ -1562,6 +1718,69 @@ export default function App() {
     setFiltersOpen(false);
   }
 
+  function handleOpenAuth(mode: AuthMode) {
+    setLibraryError(null);
+    setAuthPage(mode);
+  }
+
+  async function handleAuthSubmit(values: RegistrationInput) {
+    setLibraryError(null);
+
+    const guestData = {
+      watchlist: loadWatchlist(),
+      watched: loadWatched(),
+      history: loadHistory(),
+    };
+    const hasGuestData =
+      guestData.watchlist.length > 0 || guestData.watched.length > 0 || guestData.history.length > 0;
+
+    const user =
+      authPage === 'signup'
+        ? await registerUser(values)
+        : await loginUser({ email: values.email, password: values.password });
+
+    setAuthUser(user);
+    setAuthStatus('authenticated');
+
+    if (hasGuestData) {
+      try {
+        await importGuestLibrary(guestData);
+        clearGuestLibrary();
+      } catch {
+        // Keep the guest copy so it can be imported again after the next sign-in.
+      }
+    }
+
+    try {
+      const data = await fetchLibrary();
+      setWatchlistEntries(data.watchlist);
+      setWatchedEntries(data.watched);
+      setHistoryEntries(data.history);
+    } catch (error: unknown) {
+      setWatchlistEntries([]);
+      setWatchedEntries([]);
+      setHistoryEntries([]);
+      setLibraryError(errorMessage(error, 'Could not load your saved library'));
+    }
+
+    setAuthPage(null);
+  }
+
+  async function handleLogout() {
+    try {
+      await logoutUser();
+    } catch {
+      // The local signed-out state is still correct if the request fails.
+    }
+    setAuthUser(null);
+    setAuthStatus('guest');
+    setWatchlistEntries(loadWatchlist());
+    setWatchedEntries(loadWatched());
+    setHistoryEntries(loadHistory());
+    setLibraryError(null);
+    setAuthPage(null);
+  }
+
   function handleRetryDetails() {
     if (selectedMedia === null) return;
     setDetailsReloadToken((value) => value + 1);
@@ -1617,7 +1836,7 @@ export default function App() {
       ? featuredPool[Math.min(featuredPool.length - 1, Math.floor(featuredSeed * featuredPool.length))]
       : undefined;
 
-  const showSearch = selectedMedia === null && view === 'movies';
+  const showSearch = authPage === null && selectedMedia === null && view === 'movies';
   const isHomeCatalog = section === 'home';
   const catalogCopy = sectionCopy(section);
   const detailsMovie =
@@ -1680,12 +1899,12 @@ export default function App() {
               aria-hidden="true"
               className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent text-graphite-deep shadow-glow"
             >
-              <ClapperboardIcon className="h-5 w-5" />
+              <CameraIcon className="h-5 w-5" />
             </span>
             <span className="text-lg font-bold tracking-tight text-ink">MovieNote</span>
           </button>
 
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center lg:justify-end">
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center lg:justify-end">
             <nav
               aria-label="Main navigation"
               className="hidden items-center gap-1 self-start overflow-x-auto rounded-full border border-line/70 bg-card/60 p-1 lg:flex"
@@ -1715,6 +1934,45 @@ export default function App() {
                 Watched ({watchedEntries.length})
               </button>
             </nav>
+
+            {authStatus !== 'checking' && authPage === null && (
+              <div className="flex min-w-0 items-center gap-2">
+                {authUser ? (
+                  <>
+                    <span
+                      aria-live="polite"
+                      className="max-w-[8rem] truncate text-xs font-medium text-muted sm:max-w-xs"
+                    >
+                      Hi, {authUser.firstName}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void handleLogout()}
+                      className={`${SECONDARY_BUTTON} px-3 py-1.5 text-xs`}
+                    >
+                      Log out
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenAuth('signin')}
+                      className={`${SECONDARY_BUTTON} px-3 py-1.5 text-xs`}
+                    >
+                      Sign in
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenAuth('signup')}
+                      className={`${PRIMARY_BUTTON} px-3 py-1.5 text-xs`}
+                    >
+                      Sign up
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
 
             {showSearch && (
               <div role="search" className="relative w-full sm:max-w-xs md:max-w-sm lg:max-w-xs">
@@ -1898,7 +2156,14 @@ export default function App() {
       )}
 
       <main className="mx-auto max-w-7xl px-4 pt-8 pb-28 sm:px-6 lg:pb-16">
-        {selectedMedia === null ? (
+        {authPage !== null ? (
+          <AuthPage
+            mode={authPage}
+            onModeChange={setAuthPage}
+            onBack={() => setAuthPage(null)}
+            onSubmit={handleAuthSubmit}
+          />
+        ) : selectedMedia === null ? (
           view === 'movies' ? (
             <>
               {catalogCopy.title && (
@@ -2061,13 +2326,25 @@ export default function App() {
             </>
           ) : (
             <>
-              <nav aria-label="Library sections" className="mb-5 flex gap-2 lg:hidden md:mb-6">
+              <nav
+                aria-label="Library sections"
+                className="mb-5 grid grid-cols-3 gap-1.5 lg:hidden md:mb-6"
+              >
+                <button
+                  type="button"
+                  aria-label="Movies tab"
+                  aria-pressed={false}
+                  onClick={() => handleSelectView('movies')}
+                  className={`${navButtonClasses(false)} min-w-0 justify-center px-1.5 text-[0.7rem] sm:text-xs`}
+                >
+                  Movies
+                </button>
                 <button
                   type="button"
                   aria-label="Watchlist tab"
                   aria-current={view === 'watchlist' ? 'page' : undefined}
                   onClick={() => handleSelectLibraryTab('watchlist')}
-                  className={navButtonClasses(view === 'watchlist')}
+                  className={`${navButtonClasses(view === 'watchlist')} min-w-0 justify-center px-1.5 text-[0.7rem] sm:text-xs`}
                 >
                   Watchlist
                 </button>
@@ -2076,11 +2353,20 @@ export default function App() {
                   aria-label="Watched tab"
                   aria-current={view === 'watched' ? 'page' : undefined}
                   onClick={() => handleSelectLibraryTab('watched')}
-                  className={navButtonClasses(view === 'watched')}
+                  className={`${navButtonClasses(view === 'watched')} min-w-0 justify-center px-1.5 text-[0.7rem] sm:text-xs`}
                 >
                   Watched
                 </button>
               </nav>
+
+              {libraryError && (
+                <p
+                  role="alert"
+                  className="mb-4 rounded-lg border border-red-500/30 bg-red-500/5 px-3 py-2 text-sm text-red-200"
+                >
+                  {libraryError}
+                </p>
+              )}
               {view === 'watchlist' ? (
             <section aria-labelledby="watchlist-heading">
               <div className="flex flex-wrap items-end justify-between gap-3">

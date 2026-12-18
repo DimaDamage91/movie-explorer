@@ -1,6 +1,9 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App.tsx';
+import { HISTORY_STORAGE_KEY } from './history.ts';
+import { WATCHLIST_STORAGE_KEY } from './watchlist.ts';
+import { WATCHED_STORAGE_KEY } from './watched.ts';
 
 const movies = [
   {
@@ -115,6 +118,9 @@ function installFetchMock(options: {
     const custom = options.onFetch?.(url, call);
     if (custom) return Promise.resolve(custom);
 
+    if (url.pathname === '/api/auth/me') {
+      return Promise.resolve(jsonResponse({ error: 'Authentication required' }, 401));
+    }
     if (url.pathname === '/api/movies/genres') {
       const category = url.searchParams.get('category');
       const genres = typeof options.genres === 'function' ? options.genres(category) : (options.genres ?? defaultGenres);
@@ -173,6 +179,9 @@ function openFilters() {
 function mockMoviesFetch(response: Response | Promise<Response> | (() => Response | Promise<Response>)) {
   const fetchMock = vi.fn((input: RequestInfo | URL) => {
     const url = parseUrl(input);
+    if (url.pathname === '/api/auth/me') {
+      return Promise.resolve(jsonResponse({ error: 'Authentication required' }, 401));
+    }
     if (url.pathname === '/api/movies/genres') return Promise.resolve(jsonResponse({ genres: defaultGenres }));
     if (url.pathname === '/api/movies/years') return Promise.resolve(jsonResponse({ years: defaultYears }));
     if (url.pathname === '/api/movies/countries') return Promise.resolve(jsonResponse({ countries: defaultCountries }));
@@ -206,7 +215,7 @@ describe('App', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Loading movies…');
   });
 
-  it('renders the MovieNote brand with the clapperboard logo', () => {
+  it('renders the MovieNote brand with the camera logo', () => {
     mockMoviesFetch(new Promise<Response>(() => {}));
 
     render(<App />);
@@ -215,7 +224,8 @@ describe('App', () => {
     expect(brand).toHaveTextContent('MovieNote');
     const logo = brand.querySelector('svg');
     expect(logo).toHaveAttribute('viewBox', '0 0 24 24');
-    expect(logo?.querySelectorAll('path').length).toBeGreaterThan(1);
+    expect(logo?.querySelector('path')).toHaveAttribute('d', expect.stringContaining('M4 8h3'));
+    expect(logo?.querySelector('circle')).toHaveAttribute('cx', '12');
   });
 
   it('renders the movie list when the API responds', async () => {
@@ -1577,6 +1587,9 @@ describe('App sections and mobile layout', () => {
 
     expect(await screen.findByRole('heading', { name: 'Watchlist', level: 2 })).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: 'Library sections' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Movies tab' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Watchlist tab' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Watched tab' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Watched tab' }));
     expect(screen.getByRole('heading', { name: 'Watched', level: 2 })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Library section' })).toHaveAttribute(
@@ -1614,5 +1627,175 @@ describe('App sections and mobile layout', () => {
     for (const select of screen.getAllByRole('combobox')) {
       expect(select).toHaveClass('dropdown-select');
     }
+  });
+});
+
+describe('account authentication', () => {
+  const authUser = {
+    id: 1,
+    firstName: 'Ada',
+    lastName: 'Lovelace',
+    email: 'ada@example.com',
+  };
+
+  function emptyLibrary() {
+    return { watchlist: [], watched: [], history: [] };
+  }
+
+  function seedGuestLibrary() {
+    window.localStorage.setItem(
+      WATCHLIST_STORAGE_KEY,
+      JSON.stringify([
+        {
+          movieId: movies[0].id,
+          addedAt: '2026-01-01T00:00:00.000Z',
+          movie: movies[0],
+        },
+      ]),
+    );
+    window.localStorage.setItem(
+      WATCHED_STORAGE_KEY,
+      JSON.stringify([
+        {
+          movieId: movies[1].id,
+          watchedAt: '2026-01-02T00:00:00.000Z',
+          movie: movies[1],
+        },
+      ]),
+    );
+    window.localStorage.setItem(
+      HISTORY_STORAGE_KEY,
+      JSON.stringify([
+        {
+          movieId: movies[0].id,
+          viewedAt: '2026-01-03T00:00:00.000Z',
+          movie: movies[0],
+        },
+      ]),
+    );
+  }
+
+  function requestBody(fetchMock: FetchMock, pathname: string): Record<string, unknown> {
+    const call = fetchMock.mock.calls.find(
+      (args) => parseUrl(args[0] as RequestInfo | URL).pathname === pathname,
+    );
+    const init = call?.[1] as RequestInit | undefined;
+    return JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+  }
+
+  it('registers with all four fields, imports the guest library and signs in', async () => {
+    seedGuestLibrary();
+    const fetchMock = installFetchMock({
+      movies: movies as MockMovie[],
+      onFetch: (url) => {
+        if (url.pathname === '/api/auth/register') {
+          return jsonResponse({ user: authUser }, 201);
+        }
+        if (url.pathname === '/api/library/import') {
+          return jsonResponse({ imported: true });
+        }
+        if (url.pathname === '/api/library') {
+          return jsonResponse(emptyLibrary());
+        }
+        return undefined;
+      },
+    });
+
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign up' }));
+
+    expect(screen.getByLabelText('First Name')).toBeInTheDocument();
+    expect(screen.getByLabelText('Last Name')).toBeInTheDocument();
+    expect(screen.getByLabelText('Email')).toBeInTheDocument();
+    expect(screen.getByLabelText('Password')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('First Name'), { target: { value: 'Ada' } });
+    fireEvent.change(screen.getByLabelText('Last Name'), { target: { value: 'Lovelace' } });
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'ada@example.com' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'long-enough' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+
+    expect(await screen.findByText('Hi, Ada')).toBeInTheDocument();
+    expect(requestBody(fetchMock, '/api/auth/register')).toEqual({
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+      email: 'ada@example.com',
+      password: 'long-enough',
+    });
+
+    const imported = requestBody(fetchMock, '/api/library/import');
+    expect(imported.watchlist).toEqual([
+      expect.objectContaining({ movieId: movies[0].id, movie: movies[0] }),
+    ]);
+    expect(imported.watched).toEqual([
+      expect.objectContaining({ movieId: movies[1].id, movie: movies[1] }),
+    ]);
+    expect(imported.history).toEqual([
+      expect.objectContaining({ movieId: movies[0].id, movie: movies[0] }),
+    ]);
+    expect(window.localStorage.getItem(WATCHLIST_STORAGE_KEY)).toBeNull();
+    expect(window.localStorage.getItem(WATCHED_STORAGE_KEY)).toBeNull();
+    expect(window.localStorage.getItem(HISTORY_STORAGE_KEY)).toBeNull();
+  });
+
+  it('restores a session from the cookie and clears it on logout', async () => {
+    installFetchMock({
+      movies: movies as MockMovie[],
+      onFetch: (url) => {
+        if (url.pathname === '/api/auth/me') {
+          return jsonResponse({ user: authUser });
+        }
+        if (url.pathname === '/api/library') {
+          return jsonResponse({
+            watchlist: [
+              {
+                movieId: movies[0].id,
+                addedAt: '2026-01-01T00:00:00.000Z',
+                movie: movies[0],
+              },
+            ],
+            watched: [],
+            history: [],
+          });
+        }
+        if (url.pathname === '/api/auth/logout') {
+          return new Response(null, { status: 204 });
+        }
+        return undefined;
+      },
+    });
+
+    render(<App />);
+
+    expect(await screen.findByText('Hi, Ada')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Log out' })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Log out' }));
+
+    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+    expect(screen.queryByText('Hi, Ada')).not.toBeInTheDocument();
+  });
+
+  it('shows a validation error from the API on the sign-in form', async () => {
+    installFetchMock({
+      onFetch: (url) => {
+        if (url.pathname === '/api/auth/login') {
+          return jsonResponse({ error: 'Email or password is incorrect' }, 401);
+        }
+        return undefined;
+      },
+    });
+
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in' }));
+    fireEvent.change(screen.getByLabelText('Email'), {
+      target: { value: 'ada@example.com' },
+    });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'wrong-password' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Email or password is incorrect',
+    );
   });
 });

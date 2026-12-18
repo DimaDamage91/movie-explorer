@@ -41,6 +41,9 @@ export default defineConfig({
         TMDB_ACCESS_TOKEN: 'e2e-test-token',
         TMDB_BASE_URL: `http://127.0.0.1:${tmdbFixturePort}/3`,
         TMDB_IMAGE_BASE_URL: `http://127.0.0.1:${tmdbFixturePort}/images`,
+        // Account and library routes use the isolated in-memory adapter during
+        // browser tests, so the suite needs no external PostgreSQL database.
+        AUTH_STORE: 'memory',
       },
     },
     {

@@ -101,12 +101,18 @@ test.describe('mobile layout', () => {
     await expect(page.getByTitle('Trailer: Official Trailer')).toBeVisible();
   });
 
-  test('opens the Library section and its two tabs', async ({ page }) => {
+  test('opens the Library section and its three visible tabs', async ({ page }) => {
     await page.goto('/');
     await expect(page.locator('main li')).toHaveCount(20);
 
     const bottomNav = page.getByRole('navigation', { name: 'Mobile navigation' });
     await bottomNav.getByRole('button', { name: 'Library section' }).click();
+
+    const libraryTabs = page.getByRole('navigation', { name: 'Library sections' }).getByRole('button');
+    await expect(libraryTabs).toHaveCount(3);
+    await expect(libraryTabs.nth(0)).toHaveText('Movies');
+    await expect(libraryTabs.nth(1)).toHaveText('Watchlist');
+    await expect(libraryTabs.nth(2)).toHaveText('Watched');
 
     await expect(page.getByRole('heading', { level: 2, name: 'Watchlist' })).toBeVisible();
     await expect(page.getByText('Your Watchlist is empty')).toBeVisible();

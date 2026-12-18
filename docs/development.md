@@ -9,15 +9,23 @@ Practical instructions for running, testing and debugging the project.
 ├── apps/
 │   ├── api/                    Express backend
 │   │   ├── src/server.ts       the whole API (exports `app`)
-│   │   ├── src/env.ts          loads local .env files for TMDB configuration
+│   │   ├── src/env.ts          loads local .env files
+│   │   ├── src/db.ts           PostgreSQL pool and idempotent migrations
+│   │   ├── src/auth/           accounts, bcrypt hashing, cookie sessions, stores
+│   │   ├── src/library/        user-scoped Watchlist/Watched/history/import
+│   │   ├── db/migrations/      SQL schema for users, sessions and libraries
 │   │   ├── src/movies/         MovieRepository, TMDB repository, service and tests
 │   │   ├── src/server.test.ts  API tests (Vitest + Supertest)
 │   │   ├── tsconfig.json       type checking (source + tests)
 │   │   ├── tsconfig.build.json production build (src → dist)
 │   │   └── eslint.config.js
 │   └── web/                    React frontend
-│       ├── src/App.tsx         MovieNote UI (list, search, details, lists)
+│       ├── src/App.tsx         MovieNote UI (catalog, details, lists, auth state)
+│       ├── src/AuthPage.tsx    Sign Up / Sign In form
 │       ├── src/api.ts          functions that call the backend
+│       ├── src/auth.ts         auth API client and AuthUser type
+│       ├── src/library.ts      protected personal-library API client
+│       ├── src/history.ts      guest viewing history in localStorage
 │       ├── src/App.test.tsx    component tests (Vitest + React Testing Library)
 │       ├── src/test/setup.ts   test setup (jest-dom matchers, cleanup)
 │       ├── vite.config.ts      Vite, /api proxy and Vitest settings
@@ -93,6 +101,24 @@ TMDB_LANGUAGE=en-US
 
 Without credentials the app still starts, but the movie list shows an error state and retry button. The API returns `503` for a missing configuration and `502` when TMDB cannot be reached.
 
+## Configure PostgreSQL accounts
+
+Guest mode needs no database. Registration, sign-in and personal libraries do. Add a PostgreSQL connection string to the same `.env` file:
+
+```dotenv
+DATABASE_URL=postgres://user:password@localhost:5432/movienote
+```
+
+Migrations are idempotent and run automatically when the API starts, so the first `npm run dev` or `npm start` creates the four tables. You can also run them explicitly:
+
+```bash
+npm run db:migrate
+```
+
+The session cookie is HttpOnly and SameSite=Strict. It gets the `Secure` flag automatically when `NODE_ENV=production`; set `SESSION_COOKIE_SECURE=true` only when a non-production environment is served over HTTPS. `AUTH_STORE=memory` is a test-only switch and is ignored in production.
+
+Without `DATABASE_URL`, guests can still browse and use the Library, but `/api/auth/register`, `/api/auth/login` and other account routes return `503`.
+
 ## Run the application
 
 ```bash
@@ -116,6 +142,19 @@ npm start
 ```
 
 `npm start` runs the compiled API (`apps/api/dist/server.js`), which also serves the built frontend from `apps/web/dist`. Open http://localhost:3001: the whole app runs on one port, the same way it runs on a hosting platform. Set the port with `PORT` (hosting platforms do this for you) or `API_PORT`.
+
+## Deploy to Render
+
+MovieNote is one Node.js web service on Render:
+
+1. Create a PostgreSQL database (for example Neon) and copy its connection string. Avoid Render's free PostgreSQL because it expires after 30 days.
+2. In Render, create a **Web Service** from the repository with:
+   - Build command: `npm ci --include=dev && npm run build`
+   - Start command: `npm start`
+   - Runtime: Node.js 22.18 or newer.
+3. Add environment variables in the Render dashboard: `DATABASE_URL`, `TMDB_ACCESS_TOKEN` (or `TMDB_API_KEY`), and optional `TMDB_*` overrides. Never commit them. Render supplies `PORT`.
+4. On first start the API runs the migrations automatically. Check the logs for `API server listening`. The same service serves the frontend and `/api/*` on one origin, so no CORS or separate frontend deployment is needed.
+5. Verify by signing up in the deployed app, then redeploy manually and confirm the account and saved Library are still there. Use a separate database/branch for experiments.
 
 ## How the frontend talks to the backend
 
@@ -142,6 +181,7 @@ Run from the repository root.
 | `npm run test` | Run Vitest unit tests in both apps |
 | `npm run test:e2e` | Run Playwright end-to-end tests |
 | `npm run test:e2e:install` | Download the Chromium browser for Playwright (once) |
+| `npm run db:migrate` | Create/update PostgreSQL account and library tables |
 | `npm run verify` | lint + typecheck + test + build |
 
 Per app: add `-w apps/web` or `-w apps/api`, for example `npm run test -w apps/api`.
@@ -157,7 +197,7 @@ npm run test:watch -w apps/api      # backend, re-run on every save
 ```
 
 - Test files live next to the code and end with `.test.ts` or `.test.tsx`.
-- Backend example: `apps/api/src/server.test.ts` sends requests to the exported `app` with Supertest. No server is started. `apps/api/src/movies/tmdbMovieRepository.test.ts` injects a fake `fetch`, so the TMDB repository is tested without external requests.
+- Backend example: `apps/api/src/server.test.ts` sends requests to the exported `app` with Supertest. No server is started. `apps/api/src/movies/tmdbMovieRepository.test.ts` injects a fake `fetch`, so the TMDB repository is tested without external requests. `apps/api/src/auth/auth.test.ts` uses the in-memory adapter for fast auth/library tests; `apps/api/src/auth/postgres.test.ts` runs the same flows against a real database when `DATABASE_URL` is set and is skipped otherwise.
 - Frontend example: `apps/web/src/App.test.tsx` renders the component in a simulated browser (jsdom), replaces `fetch` with a mock and checks what the user sees.
 
 To add a test, copy the structure of an existing test: `describe` → `it` → arrange, act, assert.
@@ -171,7 +211,7 @@ npm run test:e2e:install   # once: downloads Chromium
 npm run test:e2e
 ```
 
-- `playwright.config.ts` starts a local TMDB fixture, the API and the frontend automatically and stops them afterwards. The fixture makes the suite deterministic and means no real TMDB request is made. The servers use ports 3101 (API), 5174 (frontend) and 3999 (TMDB fixture); override them with `E2E_API_PORT`, `E2E_WEB_PORT` and `E2E_TMDB_PORT`.
+- `playwright.config.ts` starts a local TMDB fixture, the API and the frontend automatically and stops them afterwards. The fixture makes the suite deterministic and means no real TMDB request is made. The API also gets `AUTH_STORE=memory`, so auth/library browser tests are isolated from any local database. The servers use ports 3101 (API), 5174 (frontend) and 3999 (TMDB fixture); override them with `E2E_API_PORT`, `E2E_WEB_PORT` and `E2E_TMDB_PORT`.
 - On Linux you may also need system libraries: `npx playwright install --with-deps chromium`.
 - After a run, open the HTML report with `npx playwright show-report`. Failed tests keep a trace (`test-results/`) that you can open in the report.
 - Debug interactively: `npx playwright test --ui` or `npx playwright test --headed`.

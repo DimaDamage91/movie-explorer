@@ -1,6 +1,6 @@
 # MovieNote
 
-A full-stack MovieNote for browsing popular movies, searching by title, viewing details, keeping a Watchlist and remembering what you have watched. Movie data comes from [The Movie Database (TMDB)](https://developer.themoviedb.org/docs) through the Express backend; the browser never sees the TMDB credentials.
+A full-stack MovieNote for browsing popular movies, searching by title, viewing details, keeping a Watchlist and remembering what you have watched. Guests use browser storage; registered users get private, PostgreSQL-backed accounts with bcrypt password hashes and HttpOnly cookie sessions. Guest libraries are imported on sign up/sign in. Movie data comes from [The Movie Database (TMDB)](https://developer.themoviedb.org/docs) through the Express backend; the browser never sees the TMDB credentials.
 
 The project uses an AI-ready React + Express starter with tests and a configured OpenCode environment: requirements → plan → code → checks → deploy.
 
@@ -24,17 +24,17 @@ Step 2 is about the product: do it in any AI chat. **From Step 3 on, work in Ope
 
 ## Quick start
 
-Requires Git, Node.js 22.18+ and a TMDB account.
+Requires Git, Node.js 22.18+, a TMDB account and PostgreSQL (only for accounts).
 
 ```bash
 npm install
-cp .env.example .env   # add TMDB_ACCESS_TOKEN or TMDB_API_KEY
+cp .env.example .env   # add TMDB_ACCESS_TOKEN or TMDB_API_KEY; add DATABASE_URL for accounts
 npm run dev            # API on http://localhost:3001, frontend on http://localhost:5173
 npm run test           # unit tests
 npm run verify         # lint + typecheck + tests + build
 ```
 
-TMDB credentials: create them at https://www.themoviedb.org/settings/api and read [Configure TMDB](docs/development.md#configure-tmdb). Without credentials the app starts but the movie list shows an error with a retry button.
+TMDB credentials: create them at https://www.themoviedb.org/settings/api and read [Configure TMDB](docs/development.md#configure-tmdb). For account routes, set `DATABASE_URL`; migrations run on API start. Without credentials the app still starts in guest mode, but the movie list shows an error with a retry button and account routes return `503`.
 
 Details: [docs/development.md](docs/development.md).
 

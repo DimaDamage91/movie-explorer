@@ -19,11 +19,17 @@ The repository contains a complete MovieNote: a React frontend, an Express API t
 - `src/main.tsx` renders `src/App.tsx`.
 - `src/App.tsx` renders the MovieNote movie list with TMDB pagination, the live debounced search-by-title input (Stories 1–2), and catalog filters (genre, inclusive year range, searchable origin country, inclusive rating range) sent to the backend. Genre/year/country options are loaded from backend metadata endpoints (not derived from the loaded page); sorting stays client-side over the returned page. It also renders the movie details view (Story 3) and the Watchlist/Watched views and actions (Stories 4–5), plus a random Discover hero shown only on Home and the compact fixed bottom navigation (Home, Movies, Animation, Series, Library). The Filters panel is collapsed by default at every width and opens from the always-available Filters button; desktop keeps the original header tabs and a Content type select inside that panel. The layout is a sticky streaming-style header, a compact filter bar, a Home-only featured-movie hero, shared poster cards and a cinematic details view. Cards use a two-column grid on phones, a roomier three-column grid on tablets (`md`), and the original three/four-column grids from `lg`/`xl` upwards; the tablet bottom navigation becomes a centered floating bar. Movie cards show genres, runtime and production countries; the details view also shows director, cast and a trailer player, and the Home/details heroes can play muted trailer backgrounds.
 - `src/api.ts` contains the functions that call the backend and the API-facing `Movie`/`MoviePage` types.
+- `src/auth.ts`, `src/library.ts` and `src/history.ts` contain the API clients for accounts, personal libraries and guest viewing history. `src/AuthPage.tsx` is the Sign Up/Sign In view with the four registration fields. `authStatus` starts as `checking`, then either restores a session from `/api/auth/me` with an HttpOnly cookie or falls back to the guest `localStorage` library. Authenticated library actions call `/api/library/...`; guest actions keep using `localStorage`. On successful registration/sign-in, existing guest Watchlist/Watched/history snapshots are POSTed to `/api/library/import` once and then cleared.
+- The header and favicon use a minimal camera mark on the existing orange tile. In the Library, Movies/Watchlist/Watched render as a three-column grid so all three tabs are visible without horizontal scrolling at every width; movie cards themselves are unchanged.
 - Styling uses Tailwind utility classes (`src/index.css` imports Tailwind). Colours come from design tokens declared in the `@theme` block of `src/index.css` (graphite backgrounds, card surface, orange accent, ink/muted text, border). Components use generated utilities such as `bg-graphite`, `bg-card`, `text-accent` and `border-line`, so the whole palette can be changed in one place.
 
 ### Backend (`apps/api`)
 
-- `src/server.ts` defines Express routes and exports the `app` (so tests can use it without a network port). It starts listening only when the file is run directly.
+- `src/server.ts` defines Express routes and exports the `app` (so tests can use it without a network port). It starts listening only when the file is run directly. It mounts the auth/library route modules before the movie routes and runs idempotent migrations at startup when `DATABASE_URL` is set.
+- Accounts and personal libraries live in PostgreSQL behind two testable modules:
+  - `src/db.ts` creates the `pg` pool, loads env and runs the sorted SQL files in `apps/api/db/migrations/`. `npm run db:migrate` runs them explicitly; startup runs them too.
+  - `src/auth/` contains validation/service logic, bcrypt password hashing, opaque 32-byte session tokens (only their SHA-256 hashes are stored), cookie parsing/middleware and PostgreSQL/in-memory stores. The in-memory adapter is selected only by `AUTH_STORE=memory` outside production for automated tests.
+  - `src/library/` contains user-scoped service logic, strict request validation and PostgreSQL/in-memory stores. All writes use the authenticated user's ID from the session; requests cannot specify another user.
 - Movie data is isolated behind `src/movies/`:
   - `types.ts` defines the API-facing movie shape and pagination types.
   - `movieRepository.ts` defines the repository interface.
@@ -50,7 +56,7 @@ Browser ──► Vite dev server (localhost:5173) ──/api/*──► Express
 
 These are yours to decide based on your requirements. Choose the simplest option that works, and record the choice below.
 
-- **Data storage** — in memory, a JSON file, browser `localStorage`, or a database. (Watchlist and Watched list use browser `localStorage`; the movie catalog is loaded from TMDB by the backend.)
+- **Data storage** — guests use browser `localStorage`; registered users' accounts, sessions, Watchlist, Watched list and viewing history use PostgreSQL; the movie catalog is loaded from TMDB by the backend.
 - **API design** — resources, URLs, request/response shapes, error format.
 - **Backend structure** — when and how to split `server.ts` (routers, modules, validation).
 - **Frontend structure** — pages, component folders, routing (whether you need a router at all).
@@ -79,6 +85,17 @@ Also keep the "API endpoints" section up to date.
 | Method | Path | Description | Response |
 | --- | --- | --- | --- |
 | GET | `/api/version` | API name and version | `200 { name, version }` |
+| POST | `/api/auth/register` | Create an account from `firstName`, `lastName`, `email`, `password`; sets an HttpOnly session cookie. | `201 { user }`, `400 { error }` (validation), `409 { error }` (duplicate email), `503 { error }` (database not configured) |
+| POST | `/api/auth/login` | Sign in with `email` and `password`; sets a fresh HttpOnly session cookie. | `200 { user }`, `400 { error }` (validation), `401 { error }` (bad credentials), `503 { error }` (database not configured) |
+| POST | `/api/auth/logout` | Delete the current session and clear the cookie. | `204` |
+| GET | `/api/auth/me` | Return the signed-in profile from the session cookie. | `200 { user }`, `401 { error }` (no valid session) |
+| GET | `/api/library` | List the signed-in user's Watchlist, Watched list and last 100 history entries. Requires session. | `200 { watchlist, watched, history }`, `401 { error }` |
+| POST | `/api/library/watchlist` | Add a validated movie snapshot to the user's Watchlist, removing any Watched entry for the same `mediaType`/`movie id`. Requires session. | `201 { movieId, addedAt, movie }`, `400 { error }`, `401 { error }` |
+| DELETE | `/api/library/watchlist/:mediaType/:movieId` | Remove one movie from the user's Watchlist. Requires session. | `204`, `400 { error }`, `401 { error }` |
+| POST | `/api/library/watched` | Mark a movie watched for the user, removing it from the Watchlist in the same row and saving `watchedAt`. Requires session. | `201 { movieId, watchedAt, movie }`, `400 { error }`, `401 { error }` |
+| DELETE | `/api/library/watched/:mediaType/:movieId` | Remove one movie from the user's Watched list. Requires session. | `204`, `400 { error }`, `401 { error }` |
+| POST | `/api/library/history` | Record a viewed movie for the user. Requires session. | `201 { movieId, viewedAt, movie }`, `400 { error }`, `401 { error }` |
+| POST | `/api/library/import` | Import a guest `{ watchlist, watched, history }` snapshot without overwriting or duplicating existing account entries. Requires session. | `200 { imported: true }`, `400 { error }`, `401 { error }` |
 | GET | `/api/movies` | List catalog media for the browse view. Query: `category=movies\|animation\|series` (default `movies`), `page` (1–500, default 1), optional `search`, and optional filters `genre`, `yearFrom`, `yearTo`, `country` (ISO 3166-1 alpha-2 origin country), `minRating`, `maxRating`. `movies` uses TMDB movie catalog/Discover; `animation` uses movie Discover constrained to genre 16; `series` uses TMDB TV catalog/Discover and returns entries with `mediaType: 'tv'`. When filters are active the backend uses TMDB Discover (`with_genres`, `primary_release_date.gte/lte` or `first_air_date.gte/lte`, `with_origin_country`, `vote_average.gte/lte`, `with_text_query`, `sort_by=popularity.desc`, `include_adult=false`); plain Movies/Series search without filters still uses TMDB search endpoints, while Animation search always uses Discover with genre 16. Default rating bounds `0`/`10` are treated as no rating filter. | `200 { movies: Movie[], page, totalPages }`, `400 { error }` (invalid query/filter), `500 { error }` (unexpected), `502 { error }` (TMDB unavailable), `503 { error }` (TMDB not configured) |
 | GET | `/api/movies/genres` | Genre options for the selected catalog category, from TMDB `/genre/movie/list` or `/genre/tv/list`. | `200 { genres: { id, name }[] }`, `400 { error }` (invalid `category`), `500 { error }` (unexpected), `502 { error }` (TMDB unavailable), `503 { error }` (TMDB not configured) |
 | GET | `/api/movies/years` | Year options for the selected catalog category. Returns a fixed broad range (1800–2100, newest first); TMDB has no year-list endpoint. | `200 { years: number[] }`, `400 { error }` (invalid `category`), `500 { error }` (unexpected), `502 { error }` (TMDB unavailable), `503 { error }` (TMDB not configured) |
@@ -88,10 +105,31 @@ Also keep the "API endpoints" section up to date.
 
 ## Decision log
 
+### 2026-12-17 — Camera logo and three visible Library tabs
+
+- **Context:** The previous product mark was a clapperboard, and the compact Library navigation only showed Watchlist and Watched. The user asked for a simple modern camera icon and all three Movies/Watchlist/Watched tabs at once without horizontal scrolling.
+- **Decision:** Replaced the header and favicon artwork with a minimal monochrome camera on the unchanged orange tile; header dimensions, placement, MovieNote text and layout are unchanged. The Library tab bar is now a three-column grid (`grid-cols-3`, small text and reduced padding on phones) while the shared card/movie grid and Library body are untouched.
+- **Alternatives:** A detailed camera illustration or larger logo (against the minimalist request), hiding tabs behind a menu (would not meet the requirement), or changing movie cards (explicitly out of scope).
+- **Consequences:** The brand is a camera instead of a clapperboard; the older clapperboard decision below is historical. Phone, tablet and desktop users see all three Library destinations simultaneously. Unit and Playwright tests assert the SVG shape and tab visibility without horizontal overflow.
+
+### 2026-12-17 — PostgreSQL accounts, DB-backed sessions and private libraries
+
+- **Context:** Guests already had browser-local Watchlist/Watched data, but the user needed registration with First Name/Last Name/Email/Password, persistent login, secure cookies, protected APIs and per-user PostgreSQL data.
+- **Decision:** Added `pg` and `bcryptjs` only. `users`, `sessions`, `library_entries` and `viewing_history` tables are created by idempotent SQL migrations in `apps/api/db/migrations/` (also run at startup). Passwords are bcrypt hashes. Login issues an opaque 32-byte token; only a SHA-256 hash is stored in `sessions`, while the browser receives an HttpOnly, SameSite=Strict cookie (`Secure` in production). `requireAuth` resolves the user ID from the cookie for every `/api/library` request; requests never carry another user's ID. `library_entries` uses `(user_id, media_type, movie_id)` as its primary key, which enforces Watchlist/Watched mutual exclusion. `AUTH_STORE=memory` provides equivalent in-memory adapters for automated tests only and is ignored in production.
+- **Alternatives:** JWTs in localStorage (would expose tokens to scripts and complicate revocation), a session library or ORM (extra dependencies for a small schema), or storing only movie IDs (would require TMDB to render saved lists after it is unavailable).
+- **Consequences:** Guest mode still works with no `DATABASE_URL`; account routes return `503` until PostgreSQL is configured. Deploys need `DATABASE_URL`; migrations run automatically on start, or explicitly with `npm run db:migrate`. First/Last name live on `users`, and viewing history is associated with the account ID. Password hashes and session-token hashes are never sent to the browser.
+
+### 2026-12-17 — Guest library import on registration and sign-in
+
+- **Context:** Guests must be able to use the Library before registering, and their existing Movies/viewing history, Watchlist and Watched data must follow them into an account without duplicates or data loss.
+- **Decision:** `history.ts` stores guest viewing history in `movie-explorer.history`. On successful registration or sign-in, the frontend reads guest snapshots from `movie-explorer.watchlist`, `movie-explorer.watched` and `movie-explorer.history`, POSTs them to `/api/library/import`, then clears the guest keys. The backend validates each entry, de-duplicates by `mediaType:movieId` and uses `ON CONFLICT ... DO NOTHING`, so existing account entries win. When a movie is in guest Watchlist and Watched, Watchlist is inserted first and Watched wins.
+- **Alternatives:** Requiring registration before Library use (rejected by the user), ID-only snapshots (would need extra TMDB requests), or upserting imported data (could overwrite a newer account choice).
+- **Consequences:** A guest can sign up or sign in at any time and keep their saved data. After import, signed-in writes go to PostgreSQL and localStorage is no longer updated; logout restores the empty guest state. The old localStorage key names are preserved for compatibility.
+
 ### 2026-12-17 — MovieNote branding and clapperboard mark
 
 - **Context:** The product was still branded "Movie Explorer" in the page title, header, favicon and project documentation, and the header/favicon used a generic film-strip icon.
-- **Decision:** Renamed the product to MovieNote across visible UI, browser title, favicon, tests and documentation. The header and favicon now use the same minimal clapperboard mark on the existing orange accent tile; the header keeps its current size, placement and styling.
+- **Decision:** Renamed the product to MovieNote across visible UI, browser title, favicon, tests and documentation. The header and favicon initially used a minimal clapperboard mark on the existing orange accent tile; the header kept its current size, placement and styling. **Superseded later the same day by the camera mark above.**
 - **Alternatives:** Keep the film-strip icon (not a distinct product mark), render a raster favicon (extra asset maintenance), or rename the `movie-explorer.*` localStorage keys (would discard users' saved Watchlist/Watched data).
 - **Consequences:** Branding is consistent without changing layout or behaviour. Existing `movie-explorer.watchlist` and `movie-explorer.watched` keys remain intentionally unchanged for data compatibility.
 

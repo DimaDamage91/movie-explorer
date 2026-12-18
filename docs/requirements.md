@@ -10,7 +10,7 @@ The MVP lets a person browse movies, search by title, view key details for a mov
 
 - **Movie fan** — a person who wants to find movies to watch and remember interesting ones.
 
-No user accounts are part of the MVP. The same browser/device is treated as one user.
+Guests can browse and use the Library without an account. Registered users get a personal, PostgreSQL-backed account; a signed-in browser is identified by an HttpOnly session cookie. See section 8.
 
 ## 3. User stories
 
@@ -35,8 +35,8 @@ No user accounts are part of the MVP. The same browser/device is treated as one 
 
 ### Out of scope
 
-- User accounts, sign-in, or profiles.
-- Sharing the Watchlist or the Watched list between devices or users.
+- Sharing the Watchlist or the Watched list between registered users (each account is private).
+- Social features, account recovery, email verification, or password reset.
 - Movie reviews, ratings submitted by users, or comments.
 - Streaming, playback, or links to watch providers.
 - Recommendations, "similar movies", or personalized feeds beyond the Watchlist and the Watched list.
@@ -129,9 +129,37 @@ Resolved decisions (see `docs/architecture.md`):
 
 - **Movie data source:** TMDB, called only by the backend. Ratings use TMDB's 0–10 scale, rounded to one decimal; missing or zero ratings show "Not rated". Image URLs come from TMDB.
 - **Default movie list:** TMDB popular movies. The list and search results are paginated by the backend.
-- **Watchlist and Watched storage:** browser `localStorage` snapshots (`movieId` plus enough movie data to render the lists), not IDs only.
+- **Watchlist and Watched storage:** browser `localStorage` snapshots for guests and PostgreSQL rows for registered users; each snapshot stores `movieId` plus enough movie data to render the lists, not IDs only.
 - **Watched date display:** locale-dependent `en-US` short format, for example `Dec 10, 2026`. The list keeps insertion order (most recently added last).
 
 Still open:
 
 - Should the rating be shown as `8.7` (current) or `8.7/10`?
+
+## 8. Accounts and personal libraries
+
+### Registration and profile
+
+- The Sign Up form has exactly four fields: First Name, Last Name, Email, Password.
+- First Name and Last Name are stored in the user's PostgreSQL profile.
+- Email is unique; duplicate registration is rejected.
+- Passwords are hashed with bcrypt. Plain-text passwords and session tokens are never stored in browser `localStorage`.
+- Invalid input is rejected with a visible error on both the form and the API.
+
+### Session and access
+
+- Sign In and Log Out work; a signed-in user stays signed in after a page refresh or browser reopen until the session expires or they log out.
+- Authentication uses a secure HttpOnly cookie. Private API endpoints require a valid server-side session and reject unauthenticated requests.
+- Each user can read and change only their own Watchlist, Watched list and viewing history.
+
+### Guest mode and import
+
+- A guest can use the Library without registering; guest data stays in the browser as before.
+- On successful registration or sign-in, the guest's existing Movies/viewing history, Watchlist and Watched list are imported into that account.
+- Import must not duplicate entries already present in the account and must not overwrite existing account data.
+- A movie remains in at most one of the account's two lists.
+
+### Navigation
+
+- The Movies, Watchlist and Watched tabs are all visible at the same time in the Library at phone, tablet and desktop widths, without horizontal scrolling.
+- The camera mark on the orange tile is the MovieNote logo in the header and favicon; header size, placement and layout are unchanged.

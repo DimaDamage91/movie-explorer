@@ -1,0 +1,222 @@
+import request from 'supertest';
+import { describe, expect, it } from 'vitest';
+import { app } from '../server.ts';
+import type { Movie } from '../movies/types.ts';
+import { SESSION_COOKIE } from './routes.ts';
+import { createAuthStore } from './store.ts';
+
+// Fast unit/integration tests use the in-memory adapter. Password hashing and
+// session-token hashing are identical to the PostgreSQL implementation.
+process.env.AUTH_STORE = 'memory';
+delete process.env.DATABASE_URL;
+
+const movie: Movie = {
+  id: 11,
+  title: 'A Guest Movie',
+  releaseYear: 2001,
+  posterUrl: null,
+  overview: 'Saved with the guest library.',
+  rating: 7.2,
+};
+
+function uniqueEmail(): string {
+  return `user-${Date.now()}-${Math.random().toString(36).slice(2)}@example.com`;
+}
+
+function registration(emailValue = uniqueEmail()) {
+  return {
+    firstName: 'Ada',
+    lastName: 'Lovelace',
+    email: emailValue,
+    password: 'correct-horse-battery',
+  };
+}
+
+function cookieHeader(response: request.Response): string {
+  const cookies = response.headers['set-cookie'] as unknown;
+  const values = Array.isArray(cookies) ? cookies.map(String) : [];
+  const cookie = values.find((value) => value.startsWith(`${SESSION_COOKIE}=`));
+  if (!cookie) throw new Error('Session cookie was not set');
+  return cookie.split(';')[0];
+}
+
+describe('authentication', () => {
+  it('validates all four registration fields', async () => {
+    const missingNames = await request(app).post('/api/auth/register').send({
+      email: uniqueEmail(),
+      password: 'correct-horse-battery',
+    });
+    expect(missingNames.status).toBe(400);
+    expect(missingNames.body.error).toMatch(/First Name/);
+
+    const invalidEmail = await request(app)
+      .post('/api/auth/register')
+      .send({ ...registration(), email: 'not-an-email' });
+    expect(invalidEmail.status).toBe(400);
+    expect(invalidEmail.body.error).toMatch(/valid email/);
+
+    const shortPassword = await request(app)
+      .post('/api/auth/register')
+      .send({ ...registration(), password: 'short' });
+    expect(shortPassword.status).toBe(400);
+    expect(shortPassword.body.error).toMatch(/8 and 128/);
+  });
+
+  it('hashes the password and rejects duplicate emails', async () => {
+    const input = registration();
+    const first = await request(app).post('/api/auth/register').send(input);
+    expect(first.status).toBe(201);
+    expect(first.body.user).toEqual({
+      id: expect.any(Number),
+      firstName: input.firstName,
+      lastName: input.lastName,
+      email: input.email,
+    });
+
+    const stored = await createAuthStore().findUserByEmail(input.email);
+    expect(stored?.passwordHash).not.toBe(input.password);
+    expect(stored?.passwordHash).toMatch(/^\$2[aby]\$/);
+
+    const duplicate = await request(app).post('/api/auth/register').send(input);
+    expect(duplicate.status).toBe(409);
+    expect(duplicate.body.error).toMatch(/already exists/);
+  });
+
+  it('sets an HttpOnly, SameSite session cookie', async () => {
+    const response = await request(app)
+      .post('/api/auth/register')
+      .send(registration());
+
+    const cookies = response.headers['set-cookie'] as unknown;
+    const values = Array.isArray(cookies) ? cookies.map(String) : [];
+    const session = values.find((value) => value.startsWith(`${SESSION_COOKIE}=`));
+    expect(session).toMatch(/HttpOnly/i);
+    expect(session).toMatch(/SameSite=Strict/i);
+    expect(session).toMatch(/Path=\//);
+    expect(session).not.toMatch(/movienote_session=correct-horse/);
+  });
+
+  it('logs in with valid credentials and rejects invalid ones', async () => {
+    const input = registration();
+    await request(app).post('/api/auth/register').send(input);
+
+    const success = await request(app)
+      .post('/api/auth/login')
+      .send({ email: input.email.toUpperCase(), password: input.password });
+    expect(success.status).toBe(200);
+    expect(success.body.user.email).toBe(input.email);
+
+    const wrongPassword = await request(app)
+      .post('/api/auth/login')
+      .send({ email: input.email, password: 'wrong-password' });
+    expect(wrongPassword.status).toBe(401);
+
+    const unknownEmail = await request(app)
+      .post('/api/auth/login')
+      .send({ email: uniqueEmail(), password: input.password });
+    expect(unknownEmail.status).toBe(401);
+  });
+
+  it('restores a session from the cookie and invalidates it on logout', async () => {
+    const agent = request.agent(app);
+    const registered = await agent.post('/api/auth/register').send(registration());
+    expect(registered.status).toBe(201);
+
+    const before = await agent.get('/api/auth/me');
+    expect(before.status).toBe(200);
+    expect(before.body.user.email).toBe(registered.body.user.email);
+
+    const loggedOut = await agent.post('/api/auth/logout');
+    expect(loggedOut.status).toBe(204);
+
+    const after = await request(app)
+      .get('/api/auth/me')
+      .set('Cookie', cookieHeader(registered));
+    expect(after.status).toBe(401);
+  });
+
+  it('rejects unauthenticated private routes', async () => {
+    const me = await request(app).get('/api/auth/me');
+    expect(me.status).toBe(401);
+
+    const library = await request(app).get('/api/library');
+    expect(library.status).toBe(401);
+
+    const write = await request(app).post('/api/library/watchlist').send({ movie });
+    expect(write.status).toBe(401);
+  });
+});
+
+describe('user-scoped library API', () => {
+  it('stores library data for the signed-in user only', async () => {
+    const first = request.agent(app);
+    const second = request.agent(app);
+    await first.post('/api/auth/register').send(registration());
+    await second.post('/api/auth/register').send(registration());
+
+    const added = await first.post('/api/library/watchlist').send({ movie });
+    expect(added.status).toBe(201);
+    expect(added.body.movieId).toBe(movie.id);
+
+    const firstLibrary = await first.get('/api/library');
+    expect(firstLibrary.body.watchlist).toHaveLength(1);
+    expect(firstLibrary.body.watchlist[0].movie.title).toBe(movie.title);
+
+    const secondLibrary = await second.get('/api/library');
+    expect(secondLibrary.body).toEqual({ watchlist: [], watched: [], history: [] });
+
+    const watched = await first.post('/api/library/watched').send({ movie });
+    expect(watched.status).toBe(201);
+
+    const afterWatched = await first.get('/api/library');
+    expect(afterWatched.body.watchlist).toEqual([]);
+    expect(afterWatched.body.watched).toHaveLength(1);
+    expect(afterWatched.body.watched[0].watchedAt).toEqual(expect.any(String));
+
+    const history = await first.post('/api/library/history').send({ movie });
+    expect(history.status).toBe(201);
+    expect((await first.get('/api/library')).body.history).toHaveLength(1);
+    expect((await second.get('/api/library')).body.history).toEqual([]);
+  });
+
+  it('imports guest data without duplicating or overwriting account data', async () => {
+    const agent = request.agent(app);
+    await agent.post('/api/auth/register').send(registration());
+    await agent.post('/api/library/watched').send({ movie });
+
+    const guestMovie: Movie = {
+      ...movie,
+      id: 22,
+      title: 'Imported Movie',
+    };
+    const importResponse = await agent.post('/api/library/import').send({
+      watchlist: [{ movie: movie, addedAt: '2026-01-01T00:00:00.000Z' }],
+      watched: [{ movie: guestMovie, watchedAt: '2026-01-02T00:00:00.000Z' }],
+      history: [{ movie: guestMovie, viewedAt: '2026-01-03T00:00:00.000Z' }],
+    });
+    expect(importResponse.status).toBe(200);
+
+    const library = await agent.get('/api/library');
+    expect(library.body.watchlist).toEqual([]);
+    expect(library.body.watched).toHaveLength(2);
+    expect(library.body.watched.map((entry: { movieId: number }) => entry.movieId)).toEqual(
+      expect.arrayContaining([movie.id, guestMovie.id]),
+    );
+    expect(library.body.history).toHaveLength(1);
+    expect(library.body.history[0].movieId).toBe(guestMovie.id);
+  });
+
+  it('validates library payloads and ids', async () => {
+    const agent = request.agent(app);
+    await agent.post('/api/auth/register').send(registration());
+
+    const invalidMovie = await agent.post('/api/library/watchlist').send({ movie: { id: 1 } });
+    expect(invalidMovie.status).toBe(400);
+
+    const invalidId = await agent.delete('/api/library/watchlist/movie/not-a-number');
+    expect(invalidId.status).toBe(400);
+
+    const invalidType = await agent.delete('/api/library/watched/cartoon/1');
+    expect(invalidType.status).toBe(400);
+  });
+});
