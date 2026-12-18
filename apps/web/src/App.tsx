@@ -427,8 +427,8 @@ function FilmIcon({ className = '' }: { className?: string }) {
   );
 }
 
-// Minimal camera used only for the product brand. The orange tile in the
-// header supplies the primary colour; this icon stays monochrome so it scales
+// Minimal cinematic movie camera used for the product brand. The orange tile in
+// the header supplies the primary colour; this icon stays monochrome so it scales
 // cleanly and matches the other line icons.
 function CameraIcon({ className = '' }: { className?: string }) {
   return (
@@ -442,8 +442,11 @@ function CameraIcon({ className = '' }: { className?: string }) {
       strokeLinejoin="round"
       className={className}
     >
-      <path d="M4 8h3l1.5-2h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1Z" />
-      <circle cx="12" cy="13.5" r="3.5" />
+      <circle cx="8" cy="7" r="2.5" />
+      <circle cx="16" cy="7" r="2.5" />
+      <path d="M9.8 8.8 11 11M14.2 8.8 13 11" />
+      <rect x="3" y="11" width="13" height="8" rx="1.5" />
+      <path d="M16 13.5 21 11v8l-5-2.5Z" />
     </svg>
   );
 }
@@ -1889,11 +1892,11 @@ export default function App() {
   return (
     <div className="min-h-screen bg-graphite text-ink">
       <header className="sticky top-0 z-40 border-b border-line/70 bg-graphite-deep/85 backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl flex-col gap-4 px-4 py-4 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
+        <div className="mx-auto grid max-w-7xl grid-cols-1 gap-4 px-4 py-4 sm:px-6 lg:grid-cols-[auto_1fr_auto] lg:items-center">
           <button
             type="button"
             onClick={handleGoHome}
-            className={`flex items-center gap-3 rounded-lg ${FOCUS_RING}`}
+            className={`flex w-fit items-center gap-3 rounded-lg ${FOCUS_RING}`}
           >
             <span
               aria-hidden="true"
@@ -1904,44 +1907,72 @@ export default function App() {
             <span className="text-lg font-bold tracking-tight text-ink">MovieNote</span>
           </button>
 
-          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center lg:justify-end">
-            <nav
-              aria-label="Main navigation"
-              className="hidden items-center gap-1 self-start overflow-x-auto rounded-full border border-line/70 bg-card/60 p-1 lg:flex"
+          <nav
+            aria-label="Main navigation"
+            className="hidden items-center gap-1 justify-self-center rounded-full border border-line/70 bg-card/60 p-1 lg:flex"
+          >
+            <button
+              type="button"
+              onClick={() => handleSelectView('movies')}
+              aria-pressed={view === 'movies'}
+              className={navButtonClasses(view === 'movies')}
             >
-              <button
-                type="button"
-                onClick={() => handleSelectView('movies')}
-                aria-pressed={view === 'movies'}
-                className={navButtonClasses(view === 'movies')}
-              >
-                Movies
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSelectView('watchlist')}
-                aria-pressed={view === 'watchlist'}
-                className={navButtonClasses(view === 'watchlist')}
-              >
-                Watchlist ({watchlistEntries.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSelectView('watched')}
-                aria-pressed={view === 'watched'}
-                className={navButtonClasses(view === 'watched')}
-              >
-                Watched ({watchedEntries.length})
-              </button>
-            </nav>
+              Movies
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSelectView('watchlist')}
+              aria-pressed={view === 'watchlist'}
+              className={navButtonClasses(view === 'watchlist')}
+            >
+              Watchlist ({watchlistEntries.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSelectView('watched')}
+              aria-pressed={view === 'watched'}
+              className={navButtonClasses(view === 'watched')}
+            >
+              Watched ({watchedEntries.length})
+            </button>
+          </nav>
+
+          <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center lg:justify-end lg:justify-self-end">
+            {showSearch && (
+              <div role="search" className="relative w-full sm:w-72 lg:w-80">
+                <label htmlFor="movie-search" className="sr-only">
+                  Search by title
+                </label>
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted"
+                >
+                  <circle cx="9" cy="9" r="5.5" />
+                  <path d="M13.5 13.5L17 17" />
+                </svg>
+                <input
+                  id="movie-search"
+                  type="search"
+                  value={searchInput}
+                  onChange={(event) => setSearchInput(event.target.value)}
+                  placeholder="Search movies"
+                  className={`w-full rounded-full border border-line bg-card/80 py-2 pr-4 pl-10 text-sm text-ink placeholder:text-muted/70 focus:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 ${FOCUS_RING}`}
+                />
+              </div>
+            )}
 
             {authStatus !== 'checking' && authPage === null && (
-              <div className="flex min-w-0 items-center gap-2">
+              <div className="flex min-w-0 items-center gap-2 sm:shrink-0">
                 {authUser ? (
                   <>
                     <span
                       aria-live="polite"
-                      className="max-w-[8rem] truncate text-xs font-medium text-muted sm:max-w-xs"
+                      className="max-w-[10rem] truncate text-xs font-medium text-muted sm:max-w-[8rem] lg:max-w-[10rem]"
                     >
                       Hi, {authUser.firstName}
                     </span>
@@ -1971,34 +2002,6 @@ export default function App() {
                     </button>
                   </>
                 )}
-              </div>
-            )}
-
-            {showSearch && (
-              <div role="search" className="relative w-full sm:max-w-xs md:max-w-sm lg:max-w-xs">
-                <label htmlFor="movie-search" className="sr-only">
-                  Search by title
-                </label>
-                <svg
-                  aria-hidden="true"
-                  viewBox="0 0 20 20"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                  className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted"
-                >
-                  <circle cx="9" cy="9" r="5.5" />
-                  <path d="M13.5 13.5L17 17" />
-                </svg>
-                <input
-                  id="movie-search"
-                  type="search"
-                  value={searchInput}
-                  onChange={(event) => setSearchInput(event.target.value)}
-                  placeholder="Search movies"
-                  className={`w-full rounded-full border border-line bg-card/80 py-2 pr-4 pl-10 text-sm text-ink placeholder:text-muted/70 focus:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 ${FOCUS_RING}`}
-                />
               </div>
             )}
           </div>

@@ -306,6 +306,12 @@ if (import.meta.main) {
     console.log(`Serving the frontend from ${webDist}`);
   }
 
+  if (!process.env.DATABASE_URL) {
+    console.warn(
+      'DATABASE_URL is not set. Guest mode works, but account and personal-library routes will return 503 until PostgreSQL is configured.',
+    );
+  }
+
   // Idempotent migrations run before the server accepts requests when a real
   // PostgreSQL connection string is configured.
   runMigrations()

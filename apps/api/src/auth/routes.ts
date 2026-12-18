@@ -57,7 +57,7 @@ function sendAuthError(response: Response, error: unknown): void {
     return;
   }
   if (error instanceof DatabaseNotConfiguredError) {
-    response.status(503).json({ error: 'Account storage is not configured' });
+    response.status(503).json({ error: error.message });
     return;
   }
   response.status(500).json({ error: 'Authentication request failed' });

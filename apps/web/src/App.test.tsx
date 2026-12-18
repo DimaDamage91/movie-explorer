@@ -215,7 +215,7 @@ describe('App', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Loading movies…');
   });
 
-  it('renders the MovieNote brand with the camera logo', () => {
+  it('renders the MovieNote brand with the cinematic camera logo', () => {
     mockMoviesFetch(new Promise<Response>(() => {}));
 
     render(<App />);
@@ -224,8 +224,10 @@ describe('App', () => {
     expect(brand).toHaveTextContent('MovieNote');
     const logo = brand.querySelector('svg');
     expect(logo).toHaveAttribute('viewBox', '0 0 24 24');
-    expect(logo?.querySelector('path')).toHaveAttribute('d', expect.stringContaining('M4 8h3'));
-    expect(logo?.querySelector('circle')).toHaveAttribute('cx', '12');
+    // Two film reels + a camera body + a lens distinguish this from a photo camera.
+    expect(logo?.querySelectorAll('circle')).toHaveLength(2);
+    expect(logo?.querySelectorAll('rect')).toHaveLength(1);
+    expect(Array.from(logo?.querySelectorAll('path') ?? []).some((path) => path.getAttribute('d')?.includes('21 11'))).toBe(true);
   });
 
   it('renders the movie list when the API responds', async () => {

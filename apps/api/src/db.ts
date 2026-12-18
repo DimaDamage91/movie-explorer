@@ -6,7 +6,9 @@ import './env.ts';
 
 export class DatabaseNotConfiguredError extends Error {
   constructor() {
-    super('DATABASE_URL is not configured');
+    super(
+      'Account storage is not configured. Set DATABASE_URL for the API server and run database migrations.',
+    );
     this.name = 'DatabaseNotConfiguredError';
   }
 }
@@ -17,10 +19,25 @@ export function isDatabaseConfigured(): boolean {
   return typeof process.env.DATABASE_URL === 'string' && process.env.DATABASE_URL.trim() !== '';
 }
 
+function shouldUseSsl(connectionString: string): boolean {
+  if (/\blocalhost\b|127\.0\.0\.1|\[::1\]/i.test(connectionString)) return false;
+  if (/sslmode=disable/i.test(connectionString)) return false;
+  // Hosted Postgres providers (Render/Neon/Supabase/etc.) usually require TLS.
+  return (
+    process.env.NODE_ENV === 'production' ||
+    process.env.DATABASE_SSL === 'true' ||
+    /sslmode=require|neon\.tech|render\.com|supabase\./i.test(connectionString)
+  );
+}
+
 export function getPool(): Pool {
   if (!isDatabaseConfigured()) throw new DatabaseNotConfiguredError();
   if (pool === null) {
-    pool = new Pool({ connectionString: process.env.DATABASE_URL });
+    const connectionString = process.env.DATABASE_URL as string;
+    pool = new Pool({
+      connectionString,
+      ...(shouldUseSsl(connectionString) ? { ssl: { rejectUnauthorized: false } } : {}),
+    });
   }
   return pool;
 }
