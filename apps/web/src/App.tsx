@@ -339,6 +339,28 @@ function useInView<T extends Element>(active = true) {
   return { containerRef: ref, inView };
 }
 
+function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+    return window.matchMedia(query).matches;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const media = window.matchMedia(query);
+    const update = () => setMatches(media.matches);
+    update();
+    if (typeof media.addEventListener === 'function') {
+      media.addEventListener('change', update);
+      return () => media.removeEventListener('change', update);
+    }
+    media.addListener(update);
+    return () => media.removeListener(update);
+  }, [query]);
+
+  return matches;
+}
+
 // Older Watchlist/Watched snapshots were saved before genres, runtime and
 // production countries were stored, so those entries get their metadata loaded
 // once from the API.
@@ -1197,6 +1219,7 @@ export default function App() {
   } | null>(null);
   const [selectedTrailerKey, setSelectedTrailerKey] = useState<string | null>(null);
   const prefersReducedMotion = usePrefersReducedMotion();
+  const isDesktopLayout = useMediaQuery('(min-width: 1024px)');
 
   const [selectedMedia, setSelectedMedia] = useState<SelectedMedia | null>(null);
   const [movieDetailsStatus, setMovieDetailsStatus] = useState<MovieDetailsStatus>({
@@ -1938,8 +1961,8 @@ export default function App() {
           </nav>
 
           <div className="flex flex-row items-center justify-between gap-3 sm:gap-4 lg:flex-nowrap lg:justify-end lg:justify-self-end">
-            {showSearch && (
-              <div role="search" className="relative min-w-0 flex-1 sm:w-44 sm:flex-none md:w-52 lg:w-52 xl:w-56">
+            {showSearch && !isDesktopLayout && (
+              <div role="search" className="relative min-w-0 flex-1 sm:w-44 sm:flex-none md:w-52">
                 <label htmlFor="movie-search" className="sr-only">
                   Search by title
                 </label>
@@ -2012,30 +2035,60 @@ export default function App() {
         <div className="border-b border-line/70 bg-graphite-deep/60">
           <div className="mx-auto max-w-7xl px-4 py-4 sm:px-6 md:py-5 lg:py-4">
             <div className="mb-3 flex items-center justify-between gap-3 md:mb-4">
-              <button
-                type="button"
-                aria-expanded={filtersOpen}
-                aria-controls="movie-filters"
-                onClick={() => setFiltersOpen((open) => !open)}
-                className={`${SECONDARY_BUTTON} h-9 px-3 md:h-10 md:px-4`}
-              >
-                <svg
-                  aria-hidden="true"
-                  viewBox="0 0 20 20"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                  className="h-4 w-4"
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  aria-expanded={filtersOpen}
+                  aria-controls="movie-filters"
+                  onClick={() => setFiltersOpen((open) => !open)}
+                  className={`${SECONDARY_BUTTON} h-9 px-3 md:h-10 md:px-4`}
                 >
-                  <path d="M3 5h14M6 10h8M9 15h2" />
-                </svg>
-                Filters
-              </button>
-              {catalogFiltersActive && (
-                <span className="rounded-full border border-accent/40 bg-accent/10 px-2.5 py-1 text-xs font-semibold text-accent md:px-3 md:py-1.5">
-                  Active
-                </span>
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 20 20"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    className="h-4 w-4"
+                  >
+                    <path d="M3 5h14M6 10h8M9 15h2" />
+                  </svg>
+                  Filters
+                </button>
+                {catalogFiltersActive && (
+                  <span className="rounded-full border border-accent/40 bg-accent/10 px-2.5 py-1 text-xs font-semibold text-accent md:px-3 md:py-1.5">
+                    Active
+                  </span>
+                )}
+              </div>
+
+              {isDesktopLayout && (
+                <div role="search" className="relative w-52 xl:w-56">
+                  <label htmlFor="movie-search-desktop" className="sr-only">
+                    Search by title
+                  </label>
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 20 20"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.8"
+                    strokeLinecap="round"
+                    className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted"
+                  >
+                    <circle cx="9" cy="9" r="5.5" />
+                    <path d="M13.5 13.5L17 17" />
+                  </svg>
+                  <input
+                    id="movie-search-desktop"
+                    type="search"
+                    value={searchInput}
+                    onChange={(event) => setSearchInput(event.target.value)}
+                    placeholder="Search movies"
+                    className={`w-full rounded-full border border-line bg-card/80 py-2 pr-4 pl-10 text-sm text-ink placeholder:text-muted/70 focus:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 ${FOCUS_RING}`}
+                  />
+                </div>
               )}
             </div>
 
