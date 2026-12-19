@@ -61,14 +61,27 @@ function readEmail(value: unknown): string {
   return email;
 }
 
-function readPassword(value: unknown): string {
-  if (typeof value !== 'string') throw new ValidationError('Password is required');
+function readPassword(value: unknown, field = 'Password'): string {
+  if (typeof value !== 'string') throw new ValidationError(`${field} is required`);
   if (value.length < 8 || value.length > 128) {
-    throw new ValidationError('Password must be between 8 and 128 characters');
+    throw new ValidationError(`${field} must be between 8 and 128 characters`);
   }
   // bcrypt only uses the first 72 bytes; reject longer values explicitly.
   if (Buffer.byteLength(value, 'utf8') > 72) {
-    throw new ValidationError('Password must not exceed 72 bytes');
+    throw new ValidationError(`${field} must not exceed 72 bytes`);
+  }
+  return value;
+}
+
+function readAvatarDataUrl(value: unknown): string | null {
+  if (value === null) return null;
+  if (typeof value !== 'string') throw new ValidationError('Avatar image is required');
+  if (!value.startsWith('data:image/')) {
+    throw new ValidationError('Avatar must be an image file');
+  }
+  // Data URL of a 2 MB image is ~2.7M chars; keep a hard cap.
+  if (value.length > 3_000_000) {
+    throw new ValidationError('Avatar image is too large. Please use an image up to 2 MB.');
   }
   return value;
 }
@@ -132,6 +145,52 @@ export const authService = {
   async sessionUser(sessionToken: string | null): Promise<AuthUser | null> {
     if (!sessionToken) return null;
     return createAuthStore().findSessionUser(hashSessionToken(sessionToken));
+  },
+
+  async updateProfile(userId: number, input: unknown): Promise<AuthUser> {
+    if (!isRecord(input)) throw new ValidationError('Profile details are required');
+    const firstName = readName(input.firstName, 'First Name');
+    const lastName = readName(input.lastName, 'Last Name');
+    const user = await createAuthStore().updateProfile(userId, { firstName, lastName });
+    if (!user) throw new InvalidCredentialsError();
+    return user;
+  },
+
+  async updateEmail(userId: number, input: unknown): Promise<AuthUser> {
+    if (!isRecord(input)) throw new ValidationError('Email is required');
+    const email = readEmail(input.email);
+    const user = await createAuthStore().updateEmail(userId, email);
+    if (!user) throw new InvalidCredentialsError();
+    return user;
+  },
+
+  async changePassword(userId: number, input: unknown): Promise<void> {
+    if (!isRecord(input)) throw new ValidationError('Password details are required');
+    const currentPassword = readPassword(input.currentPassword, 'Current password');
+    const newPassword = readPassword(input.newPassword, 'New password');
+    const store = createAuthStore();
+    const current = await store.findUserById(userId);
+    if (!current) throw new InvalidCredentialsError();
+    const stored = await store.findUserByEmail(current.email);
+    if (!stored || !(await bcrypt.compare(currentPassword, stored.passwordHash))) {
+      throw new ValidationError('Current password is incorrect');
+    }
+    const passwordHash = await bcrypt.hash(newPassword, SALT_ROUNDS);
+    await store.updatePasswordHash(userId, passwordHash);
+  },
+
+  async updateAvatar(userId: number, input: unknown): Promise<AuthUser> {
+    if (!isRecord(input)) throw new ValidationError('Avatar image is required');
+    const avatarDataUrl = readAvatarDataUrl(input.avatarDataUrl);
+    const user = await createAuthStore().updateAvatar(userId, avatarDataUrl);
+    if (!user) throw new InvalidCredentialsError();
+    return user;
+  },
+
+  async deleteAccount(userId: number, sessionToken: string | null): Promise<void> {
+    const store = createAuthStore();
+    await store.deleteUser(userId);
+    if (sessionToken) await store.deleteSession(hashSessionToken(sessionToken));
   },
 
   async logout(sessionToken: string | null): Promise<void> {

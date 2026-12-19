@@ -14,6 +14,59 @@ async function signUp(page: Page, email: string, firstName: string) {
   await expect(page.getByText(`Hi, ${firstName}`)).toBeVisible();
 }
 
+async function expectAlignedCompactHeader(page: Page) {
+  const header = page.locator('header > div').first();
+  const search = page.getByRole('search');
+  const account = page.getByText('Hi, Alex', { exact: true }).locator('..');
+
+  const headerBox = await header.boundingBox();
+  const searchBox = await search.boundingBox();
+  const accountBox = await account.boundingBox();
+  expect(headerBox).not.toBeNull();
+  expect(searchBox).not.toBeNull();
+  expect(accountBox).not.toBeNull();
+
+  const leftGap = searchBox!.x - headerBox!.x;
+  const rightGap = headerBox!.x + headerBox!.width - (accountBox!.x + accountBox!.width);
+  expect(Math.abs(leftGap - rightGap)).toBeLessThanOrEqual(8);
+  expect(searchBox!.x + searchBox!.width).toBeLessThanOrEqual(accountBox!.x);
+
+  const searchCenter = searchBox!.y + searchBox!.height / 2;
+  const accountCenter = accountBox!.y + accountBox!.height / 2;
+  expect(Math.abs(searchCenter - accountCenter)).toBeLessThanOrEqual(8);
+}
+
+for (const [label, width, height] of [
+  ['phone', 390, 844],
+  ['tablet', 900, 1000],
+] as const) {
+  test(`${label} header keeps Search Movie left of the Alex / Log out block`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto('/');
+    await signUp(page, uniqueEmail(`${label}-header`), 'Alex');
+
+    const search = page.getByRole('search');
+    await expect(search).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Log out' })).toBeVisible();
+    await expectAlignedCompactHeader(page);
+
+    const scrollWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+    expect(scrollWidth).toBeLessThanOrEqual(width);
+  });
+}
+
+test('desktop header keeps search and account in the header', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/');
+  await signUp(page, uniqueEmail('desktop-header'), 'Alex');
+
+  const header = page.locator('header');
+  await expect(header.getByRole('search')).toHaveCount(1);
+  await expect(header.getByText('Hi, Alex')).toBeVisible();
+  await expect(header.getByRole('button', { name: 'Log out' })).toBeVisible();
+  await expect(page.locator('main').getByRole('search')).toHaveCount(0);
+});
+
 test('all three Library tabs stay visible on a phone without horizontal scrolling', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto('/');

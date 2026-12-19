@@ -3,6 +3,7 @@ export interface AuthUser {
   firstName: string;
   lastName: string;
   email: string;
+  avatarDataUrl: string | null;
 }
 
 export interface RegistrationInput {
@@ -79,4 +80,47 @@ export async function fetchCurrentUser(signal?: AbortSignal): Promise<AuthUser |
   const response = await fetch('/api/auth/me', { credentials: 'same-origin', signal });
   if (response.status === 401) return null;
   return readUser(response, 'Could not load the current account');
+}
+
+export async function updateProfile(input: {
+  firstName: string;
+  lastName: string;
+}): Promise<AuthUser> {
+  const response = await request('/api/auth/profile', {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+  return readUser(response, 'Could not update your profile');
+}
+
+export async function updateEmail(input: { email: string }): Promise<AuthUser> {
+  const response = await request('/api/auth/email', {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+  return readUser(response, 'Could not update your email');
+}
+
+export async function changePassword(input: {
+  currentPassword: string;
+  newPassword: string;
+}): Promise<void> {
+  const response = await request('/api/auth/password', {
+    method: 'PATCH',
+    body: JSON.stringify(input),
+  });
+  if (!response.ok) throw await readError(response, 'Could not change your password');
+}
+
+export async function updateAvatar(avatarDataUrl: string | null): Promise<AuthUser> {
+  const response = await request('/api/auth/avatar', {
+    method: 'PUT',
+    body: JSON.stringify({ avatarDataUrl }),
+  });
+  return readUser(response, 'Could not update your avatar');
+}
+
+export async function deleteAccount(): Promise<void> {
+  const response = await request('/api/auth/me', { method: 'DELETE' });
+  if (!response.ok) throw await readError(response, 'Could not delete your account');
 }

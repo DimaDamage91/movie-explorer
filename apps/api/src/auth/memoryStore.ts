@@ -26,6 +26,7 @@ export class MemoryAuthStore implements AuthStore {
       firstName: input.firstName,
       lastName: input.lastName,
       email: input.email,
+      avatarDataUrl: null,
       passwordHash: input.passwordHash,
     };
     this.users.set(user.id, user);
@@ -35,6 +36,7 @@ export class MemoryAuthStore implements AuthStore {
       firstName: user.firstName,
       lastName: user.lastName,
       email: user.email,
+      avatarDataUrl: user.avatarDataUrl,
     };
   }
 
@@ -50,7 +52,56 @@ export class MemoryAuthStore implements AuthStore {
       firstName: user.firstName,
       lastName: user.lastName,
       email: user.email,
+      avatarDataUrl: user.avatarDataUrl,
     };
+  }
+
+  async updateProfile(
+    userId: number,
+    input: { firstName: string; lastName: string },
+  ): Promise<AuthUser | null> {
+    const user = this.users.get(userId);
+    if (!user) return null;
+    user.firstName = input.firstName;
+    user.lastName = input.lastName;
+    this.usersByEmail.set(user.email, user);
+    return this.findUserById(userId);
+  }
+
+  async updateEmail(userId: number, email: string): Promise<AuthUser | null> {
+    const user = this.users.get(userId);
+    if (!user) return null;
+    const existing = this.usersByEmail.get(email);
+    if (existing && existing.id !== userId) throw new DuplicateEmailError();
+    this.usersByEmail.delete(user.email);
+    user.email = email;
+    this.usersByEmail.set(email, user);
+    return this.findUserById(userId);
+  }
+
+  async updatePasswordHash(userId: number, passwordHash: string): Promise<boolean> {
+    const user = this.users.get(userId);
+    if (!user) return false;
+    user.passwordHash = passwordHash;
+    return true;
+  }
+
+  async updateAvatar(userId: number, avatarDataUrl: string | null): Promise<AuthUser | null> {
+    const user = this.users.get(userId);
+    if (!user) return null;
+    user.avatarDataUrl = avatarDataUrl;
+    return this.findUserById(userId);
+  }
+
+  async deleteUser(userId: number): Promise<boolean> {
+    const user = this.users.get(userId);
+    if (!user) return false;
+    this.users.delete(userId);
+    this.usersByEmail.delete(user.email);
+    for (const [token, session] of this.sessions) {
+      if (session.userId === userId) this.sessions.delete(token);
+    }
+    return true;
   }
 
   async createSession(userId: number, tokenHash: string, expiresAt: Date): Promise<void> {

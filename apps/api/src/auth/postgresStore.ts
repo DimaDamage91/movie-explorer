@@ -8,6 +8,7 @@ interface UserRow extends QueryResultRow {
   last_name: string;
   email: string;
   password_hash: string;
+  avatar_data_url: string | null;
 }
 
 function toAuthUser(row: UserRow): AuthUser {
@@ -16,6 +17,7 @@ function toAuthUser(row: UserRow): AuthUser {
     firstName: row.first_name,
     lastName: row.last_name,
     email: row.email,
+    avatarDataUrl: row.avatar_data_url ?? null,
   };
 }
 
@@ -34,7 +36,7 @@ export class PostgresAuthStore implements AuthStore {
       const result = await query<UserRow>(
         `INSERT INTO users (first_name, last_name, email, password_hash)
          VALUES ($1, $2, $3, $4)
-         RETURNING id, first_name, last_name, email, password_hash`,
+         RETURNING id, first_name, last_name, email, password_hash, avatar_data_url`,
         [input.firstName, input.lastName, input.email, input.passwordHash],
       );
       return toAuthUser(result.rows[0]);
@@ -48,7 +50,8 @@ export class PostgresAuthStore implements AuthStore {
 
   async findUserByEmail(email: string): Promise<StoredUser | null> {
     const result = await query<UserRow>(
-      `SELECT id, first_name, last_name, email, password_hash FROM users WHERE email = $1`,
+      `SELECT id, first_name, last_name, email, password_hash, avatar_data_url
+       FROM users WHERE email = $1`,
       [email],
     );
     const row = result.rows[0];
@@ -57,11 +60,68 @@ export class PostgresAuthStore implements AuthStore {
 
   async findUserById(id: number): Promise<AuthUser | null> {
     const result = await query<UserRow>(
-      `SELECT id, first_name, last_name, email, password_hash FROM users WHERE id = $1`,
+      `SELECT id, first_name, last_name, email, password_hash, avatar_data_url
+       FROM users WHERE id = $1`,
       [id],
     );
     const row = result.rows[0];
     return row ? toAuthUser(row) : null;
+  }
+
+  async updateProfile(
+    userId: number,
+    input: { firstName: string; lastName: string },
+  ): Promise<AuthUser | null> {
+    const result = await query<UserRow>(
+      `UPDATE users SET first_name = $2, last_name = $3
+       WHERE id = $1
+       RETURNING id, first_name, last_name, email, password_hash, avatar_data_url`,
+      [userId, input.firstName, input.lastName],
+    );
+    const row = result.rows[0];
+    return row ? toAuthUser(row) : null;
+  }
+
+  async updateEmail(userId: number, email: string): Promise<AuthUser | null> {
+    try {
+      const result = await query<UserRow>(
+        `UPDATE users SET email = $2
+         WHERE id = $1
+         RETURNING id, first_name, last_name, email, password_hash, avatar_data_url`,
+        [userId, email],
+      );
+      const row = result.rows[0];
+      return row ? toAuthUser(row) : null;
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === '23505') {
+        throw new DuplicateEmailError();
+      }
+      throw error;
+    }
+  }
+
+  async updatePasswordHash(userId: number, passwordHash: string): Promise<boolean> {
+    const result = await query(`UPDATE users SET password_hash = $2 WHERE id = $1`, [
+      userId,
+      passwordHash,
+    ]);
+    return (result.rowCount ?? 0) > 0;
+  }
+
+  async updateAvatar(userId: number, avatarDataUrl: string | null): Promise<AuthUser | null> {
+    const result = await query<UserRow>(
+      `UPDATE users SET avatar_data_url = $2
+       WHERE id = $1
+       RETURNING id, first_name, last_name, email, password_hash, avatar_data_url`,
+      [userId, avatarDataUrl],
+    );
+    const row = result.rows[0];
+    return row ? toAuthUser(row) : null;
+  }
+
+  async deleteUser(userId: number): Promise<boolean> {
+    const result = await query(`DELETE FROM users WHERE id = $1`, [userId]);
+    return (result.rowCount ?? 0) > 0;
   }
 
   async createSession(userId: number, tokenHash: string, expiresAt: Date): Promise<void> {
@@ -73,7 +133,7 @@ export class PostgresAuthStore implements AuthStore {
 
   async findSessionUser(tokenHash: string): Promise<AuthUser | null> {
     const result = await query<UserRow>(
-      `SELECT u.id, u.first_name, u.last_name, u.email, u.password_hash
+      `SELECT u.id, u.first_name, u.last_name, u.email, u.password_hash, u.avatar_data_url
        FROM sessions s
        JOIN users u ON u.id = s.user_id
        WHERE s.token_hash = $1 AND s.expires_at > CURRENT_TIMESTAMP`,

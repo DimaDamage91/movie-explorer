@@ -105,6 +105,13 @@ Also keep the "API endpoints" section up to date.
 
 ## Decision log
 
+### 2026-12-19 — Verified Postgres TLS, Origin-protected writes and compact header alignment
+
+- **Context:** The previous hosted-database configuration disabled TLS certificate verification, and state-changing auth/library requests had no Origin check. Separately, on phone and tablet widths the search and account controls stacked instead of sitting on opposite sides of the header.
+- **Decision:** Hosted Postgres connections now use `ssl: true`, keeping Node's default certificate verification; local/non-TLS connections are unchanged. A global `/api` middleware rejects `POST`, `PUT`, `PATCH` and `DELETE` requests whose `Origin` is present but not the same host, an explicitly configured `APP_ORIGIN`, or a local Vite dev origin; requests without an Origin remain available to non-browser clients. The session cookie is unchanged (HttpOnly, SameSite=Strict). Below `lg`, the header's search and account blocks are one vertically aligned row with space-between; the desktop layout is unchanged.
+- **Alternatives:** Disabling verification (rejected: MITM risk), trusting `X-Forwarded-Host`/all loopback ports (rejected: spoofing and unnecessary exposure), rejecting every missing Origin (would break Supertest/non-browser clients), or moving the desktop search (explicitly out of scope).
+- **Consequences:** Neon/Render need no extra CA configuration, and deployments with a separate frontend domain must set `APP_ORIGIN`. Browser CSRF attempts from another origin receive `403`. Phone/tablet users see Search and Alex/Log out opposite each other without overlap; desktop markup and placement stay as before.
+
 ### 2026-12-17 — Camera logo and three visible Library tabs
 
 - **Context:** The previous product mark was a clapperboard, and the compact Library navigation only showed Watchlist and Watched. The user asked for a simple modern camera icon and all three Movies/Watchlist/Watched tabs at once without horizontal scrolling.

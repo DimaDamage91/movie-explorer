@@ -173,7 +173,12 @@ function installFetchMock(options: {
 }
 
 function openFilters() {
-  fireEvent.click(screen.getByRole('button', { name: 'Filters' }));
+  const buttons = screen.getAllByRole('button', { name: 'Filters' });
+  fireEvent.click(buttons[0]);
+}
+
+function searchInput() {
+  return screen.getAllByLabelText('Search by title')[0];
 }
 
 function mockMoviesFetch(response: Response | Promise<Response> | (() => Response | Promise<Response>)) {
@@ -294,7 +299,7 @@ describe('App live search by title', () => {
 
     await screen.findByRole('heading', { name: 'Mystery Movie' });
 
-    fireEvent.change(screen.getByLabelText('Search by title'), {
+    fireEvent.change(searchInput(), {
       target: { value: 'matrix' },
     });
 
@@ -318,16 +323,16 @@ describe('App live search by title', () => {
 
     await screen.findByRole('heading', { name: 'Mystery Movie' });
 
-    const searchInput = screen.getByLabelText('Search by title');
+    const input = searchInput();
 
-    fireEvent.change(searchInput, { target: { value: 'zzz' } });
+    fireEvent.change(input, { target: { value: 'zzz' } });
 
     expect(await screen.findByText('No results for “zzz”')).toBeInTheDocument();
 
-    fireEvent.change(searchInput, { target: { value: '' } });
+    fireEvent.change(input, { target: { value: '' } });
 
     expect(await screen.findByRole('heading', { name: 'Mystery Movie' })).toBeInTheDocument();
-    expect(searchInput).toHaveValue('');
+    expect(input).toHaveValue('');
     // Clearing the search loads the default page. The Discover banner may
     // also load the featured movie's trailer details afterwards.
     const movieUrls = fetchMock.mock.calls
@@ -354,7 +359,7 @@ describe('App live search by title', () => {
 
     await screen.findByRole('heading', { name: 'Mystery Movie' });
 
-    fireEvent.change(screen.getByLabelText('Search by title'), {
+    fireEvent.change(searchInput(), {
       target: { value: 'matrix' },
     });
 
@@ -1332,7 +1337,7 @@ describe('App filters and sorting', () => {
   it('keeps filters and the live search when sorting changes', async () => {
     const fetchMock = await renderCatalog();
 
-    fireEvent.change(screen.getByLabelText('Search by title'), { target: { value: 'a' } });
+    fireEvent.change(searchInput(), { target: { value: 'a' } });
     fireEvent.change(screen.getByLabelText('From year'), { target: { value: '2022' } });
     fireEvent.change(screen.getByLabelText('To year'), { target: { value: '2022' } });
     fireEvent.change(screen.getByLabelText('Genre'), { target: { value: 'Action' } });
@@ -1351,7 +1356,7 @@ describe('App filters and sorting', () => {
     fireEvent.change(screen.getByLabelText('Sort by'), { target: { value: 'title' } });
 
     expect(visibleMovieTitles()).toEqual(['Gamma Action']);
-    expect(screen.getByLabelText('Search by title')).toHaveValue('a');
+    expect(searchInput()).toHaveValue('a');
     expect(screen.getByLabelText('From year')).toHaveValue(2022);
     expect(screen.getByLabelText('Genre')).toHaveValue('Action');
     // Sorting is client-side only.
@@ -1506,7 +1511,7 @@ describe('App sections and mobile layout', () => {
     fireEvent.change(screen.getByLabelText('From year'), { target: { value: '2000' } });
     fireEvent.change(screen.getByLabelText('To year'), { target: { value: '2000' } });
     fireEvent.change(screen.getByLabelText('Sort by'), { target: { value: 'title' } });
-    fireEvent.change(screen.getByLabelText('Search by title'), { target: { value: 'feature' } });
+    fireEvent.change(searchInput(), { target: { value: 'feature' } });
 
     expect(await screen.findAllByRole('heading', { level: 3 })).toHaveLength(3);
     await waitFor(() => {
@@ -1534,7 +1539,7 @@ describe('App sections and mobile layout', () => {
       expect(last?.searchParams.get('yearFrom')).toBe('2000');
       expect(last?.searchParams.get('yearTo')).toBe('2000');
     });
-    expect(screen.getByLabelText('Search by title')).toHaveValue('feature');
+    expect(searchInput()).toHaveValue('feature');
     expect(screen.getByLabelText('From year')).toHaveValue(2000);
     expect(screen.getByLabelText('To year')).toHaveValue(2000);
     expect(screen.getByLabelText('Sort by')).toHaveValue('title');
@@ -1553,7 +1558,7 @@ describe('App sections and mobile layout', () => {
       expect(last?.searchParams.get('yearFrom')).toBe('2000');
       expect(last?.searchParams.get('yearTo')).toBe('2000');
     });
-    expect(screen.getByLabelText('Search by title')).toHaveValue('feature');
+    expect(searchInput()).toHaveValue('feature');
     expect(screen.getByLabelText('From year')).toHaveValue(2000);
     expect(screen.getByLabelText('To year')).toHaveValue(2000);
     expect(screen.getByLabelText('Sort by')).toHaveValue('title');
@@ -1605,7 +1610,7 @@ describe('App sections and mobile layout', () => {
     render(<App />);
     await screen.findByRole('heading', { name: 'The Matrix' });
 
-    const toggle = screen.getByRole('button', { name: 'Filters' });
+    const toggle = screen.getAllByRole('button', { name: 'Filters' })[0];
     const panel = document.getElementById('movie-filters');
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(panel).toHaveClass('hidden');

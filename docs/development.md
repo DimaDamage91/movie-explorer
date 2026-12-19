@@ -163,9 +163,13 @@ the value must be present in the deployed service's environment.
    Node.js 22.18 or newer. Render supplies `PORT`; do not set it manually.
 2. Make sure `DATABASE_URL` in that service's Environment is the connection
    string of your existing Neon database (non-empty, no trailing whitespace).
-   TLS is enabled automatically for Neon hosts; `DATABASE_SSL=true` can force it
-   for other hosted providers. Keep `TMDB_ACCESS_TOKEN` (or `TMDB_API_KEY`) set
-   as well. Never commit these values.
+   TLS with normal certificate verification is enabled automatically for Neon
+   hosts; `DATABASE_SSL=true` can force it for other hosted providers. Keep
+   `TMDB_ACCESS_TOKEN` (or `TMDB_API_KEY`) set as well. Never commit these values.
+   The same service serves the frontend and `/api/*` on one origin, so no origin
+   setting is needed. If a separate frontend origin is ever added, set
+   `APP_ORIGIN` to its exact comma-separated origins to allow sign-in and
+   Library writes from there.
 3. Deploy. On startup the API runs the idempotent migrations automatically
    (`users`, `sessions`, `library_entries`, `viewing_history`). Check the logs
    for `API server listening on ...`. A migration failure is logged as

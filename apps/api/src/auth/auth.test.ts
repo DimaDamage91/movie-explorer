@@ -71,6 +71,7 @@ describe('authentication', () => {
       firstName: input.firstName,
       lastName: input.lastName,
       email: input.email,
+      avatarDataUrl: null,
     });
 
     const stored = await createAuthStore().findUserByEmail(input.email);

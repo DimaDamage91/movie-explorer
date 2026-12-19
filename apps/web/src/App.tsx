@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import AuthPage, { type AuthMode } from './AuthPage.tsx';
+import MyAccountPage from './MyAccountPage.tsx';
 import {
   fetchCurrentUser,
   loginUser,
@@ -339,28 +340,6 @@ function useInView<T extends Element>(active = true) {
   return { containerRef: ref, inView };
 }
 
-function useMediaQuery(query: string): boolean {
-  const [matches, setMatches] = useState(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
-    return window.matchMedia(query).matches;
-  });
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-    const media = window.matchMedia(query);
-    const update = () => setMatches(media.matches);
-    update();
-    if (typeof media.addEventListener === 'function') {
-      media.addEventListener('change', update);
-      return () => media.removeEventListener('change', update);
-    }
-    media.addListener(update);
-    return () => media.removeListener(update);
-  }, [query]);
-
-  return matches;
-}
-
 // Older Watchlist/Watched snapshots were saved before genres, runtime and
 // production countries were stored, so those entries get their metadata loaded
 // once from the API.
@@ -470,6 +449,31 @@ function CameraIcon({ className = '' }: { className?: string }) {
       <rect x="3" y="11" width="13" height="8" rx="1.5" />
       <path d="M16 13.5 21 11v8l-5-2.5Z" />
     </svg>
+  );
+}
+
+
+function UserAvatar({
+  user,
+  sizeClass,
+}: {
+  user: AuthUser;
+  sizeClass: string;
+}) {
+  const initials =
+    `${user.firstName.trim().charAt(0)}${user.lastName.trim().charAt(0)}`.toUpperCase() || 'U';
+
+  return (
+    <span
+      aria-hidden="true"
+      className={`inline-flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-line/70 bg-raised text-[0.65rem] font-semibold text-ink ${sizeClass}`}
+    >
+      {user.avatarDataUrl ? (
+        <img src={user.avatarDataUrl} alt="" className="h-full w-full object-cover" />
+      ) : (
+        initials
+      )}
+    </span>
   );
 }
 
@@ -1196,6 +1200,7 @@ export default function App() {
   const [authStatus, setAuthStatus] = useState<'checking' | 'guest' | 'authenticated'>('checking');
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [authPage, setAuthPage] = useState<AuthMode | null>(null);
+  const [accountOpen, setAccountOpen] = useState(false);
   const [libraryError, setLibraryError] = useState<string | null>(null);
 
   // Filter options come from TMDB metadata, never from the loaded page. Genres
@@ -1219,7 +1224,6 @@ export default function App() {
   } | null>(null);
   const [selectedTrailerKey, setSelectedTrailerKey] = useState<string | null>(null);
   const prefersReducedMotion = usePrefersReducedMotion();
-  const isDesktopLayout = useMediaQuery('(min-width: 1024px)');
 
   const [selectedMedia, setSelectedMedia] = useState<SelectedMedia | null>(null);
   const [movieDetailsStatus, setMovieDetailsStatus] = useState<MovieDetailsStatus>({
@@ -1668,6 +1672,7 @@ export default function App() {
       setHistoryEntries((current) => addHistory(current, movie));
     }
 
+    setAccountOpen(false);
     setSelectedMedia({ id: movie.id, mediaType: movie.mediaType ?? 'movie' });
     setDetailsReloadToken(0);
     setMovieDetailsStatus({ state: 'loading' });
@@ -1737,6 +1742,7 @@ export default function App() {
   // later page of the catalog.
   function handleGoHome() {
     if (selectedMedia !== null) handleCloseMovie();
+    setAccountOpen(false);
     resetCatalog();
     setView('movies');
     setSection('home');
@@ -1746,7 +1752,25 @@ export default function App() {
 
   function handleOpenAuth(mode: AuthMode) {
     setLibraryError(null);
+    setAccountOpen(false);
     setAuthPage(mode);
+  }
+
+  function handleOpenAccount() {
+    setLibraryError(null);
+    setAuthPage(null);
+    setAccountOpen(true);
+  }
+
+  function handleAccountDeleted() {
+    setAuthUser(null);
+    setAuthStatus('guest');
+    setWatchlistEntries(loadWatchlist());
+    setWatchedEntries(loadWatched());
+    setHistoryEntries(loadHistory());
+    setLibraryError(null);
+    setAccountOpen(false);
+    setAuthPage(null);
   }
 
   async function handleAuthSubmit(values: RegistrationInput) {
@@ -1804,6 +1828,7 @@ export default function App() {
     setWatchedEntries(loadWatched());
     setHistoryEntries(loadHistory());
     setLibraryError(null);
+    setAccountOpen(false);
     setAuthPage(null);
   }
 
@@ -1862,7 +1887,7 @@ export default function App() {
       ? featuredPool[Math.min(featuredPool.length - 1, Math.floor(featuredSeed * featuredPool.length))]
       : undefined;
 
-  const showSearch = authPage === null && selectedMedia === null && view === 'movies';
+  const showSearch = authPage === null && !accountOpen && selectedMedia === null && view === 'movies';
   const isHomeCatalog = section === 'home';
   const catalogCopy = sectionCopy(section);
   const detailsMovie =
@@ -1915,157 +1940,56 @@ export default function App() {
   return (
     <div className="min-h-screen bg-graphite text-ink">
       <header className="sticky top-0 z-40 border-b border-line/70 bg-graphite-deep/85 backdrop-blur-md">
-        <div className="mx-auto grid max-w-7xl grid-cols-1 gap-4 px-4 py-4 sm:px-6 lg:grid-cols-[1fr_auto_1fr] lg:items-center lg:gap-6">
-          <button
-            type="button"
-            onClick={handleGoHome}
-            className={`flex w-fit items-center gap-3 rounded-lg justify-self-start ${FOCUS_RING}`}
-          >
-            <span
-              aria-hidden="true"
-              className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent text-graphite-deep shadow-glow"
-            >
-              <CameraIcon className="h-5 w-5" />
-            </span>
-            <span className="text-lg font-bold tracking-tight text-ink">MovieNote</span>
-          </button>
-
-          <nav
-            aria-label="Main navigation"
-            className="hidden items-center gap-1 justify-self-center rounded-full border border-line/70 bg-card/60 p-1 lg:flex"
-          >
+        <div className="mx-auto max-w-7xl px-4 py-4 sm:px-6">
+          <div className="flex items-center justify-between gap-4">
             <button
               type="button"
-              onClick={() => handleSelectView('movies')}
-              aria-pressed={view === 'movies'}
-              className={navButtonClasses(view === 'movies')}
+              onClick={handleGoHome}
+              className={`flex w-fit items-center gap-3 rounded-lg ${FOCUS_RING}`}
             >
-              Movies
+              <span
+                aria-hidden="true"
+                className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent text-graphite-deep shadow-glow"
+              >
+                <CameraIcon className="h-5 w-5" />
+              </span>
+              <span className="text-lg font-bold tracking-tight text-ink">MovieNote</span>
             </button>
-            <button
-              type="button"
-              onClick={() => handleSelectView('watchlist')}
-              aria-pressed={view === 'watchlist'}
-              className={navButtonClasses(view === 'watchlist')}
+
+            <nav
+              aria-label="Main navigation"
+              className="hidden items-center gap-1 rounded-full border border-line/70 bg-card/60 p-1 lg:flex"
             >
-              Watchlist ({watchlistEntries.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSelectView('watched')}
-              aria-pressed={view === 'watched'}
-              className={navButtonClasses(view === 'watched')}
-            >
-              Watched ({watchedEntries.length})
-            </button>
-          </nav>
+              <button
+                type="button"
+                onClick={() => handleSelectView('movies')}
+                aria-pressed={view === 'movies'}
+                className={navButtonClasses(view === 'movies')}
+              >
+                Movies
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectView('watchlist')}
+                aria-pressed={view === 'watchlist'}
+                className={navButtonClasses(view === 'watchlist')}
+              >
+                Watchlist ({watchlistEntries.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectView('watched')}
+                aria-pressed={view === 'watched'}
+                className={navButtonClasses(view === 'watched')}
+              >
+                Watched ({watchedEntries.length})
+              </button>
+            </nav>
 
-          <div className="flex flex-row items-center justify-between gap-3 sm:gap-4 lg:flex-nowrap lg:justify-end lg:justify-self-end">
-            {showSearch && !isDesktopLayout && (
-              <div role="search" className="relative min-w-0 flex-1 sm:w-44 sm:flex-none md:w-52">
-                <label htmlFor="movie-search" className="sr-only">
-                  Search by title
-                </label>
-                <svg
-                  aria-hidden="true"
-                  viewBox="0 0 20 20"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.8"
-                  strokeLinecap="round"
-                  className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted"
-                >
-                  <circle cx="9" cy="9" r="5.5" />
-                  <path d="M13.5 13.5L17 17" />
-                </svg>
-                <input
-                  id="movie-search"
-                  type="search"
-                  value={searchInput}
-                  onChange={(event) => setSearchInput(event.target.value)}
-                  placeholder="Search movies"
-                  className={`w-full rounded-full border border-line bg-card/80 py-2 pr-4 pl-10 text-sm text-ink placeholder:text-muted/70 focus:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 ${FOCUS_RING}`}
-                />
-              </div>
-            )}
-
-            {authStatus !== 'checking' && authPage === null && (
-              <div className="ml-auto flex min-w-0 shrink-0 items-center gap-2 lg:ml-0">
-                {authUser ? (
-                  <>
-                    <span
-                      aria-live="polite"
-                      className="max-w-[7rem] truncate text-xs font-medium text-muted sm:max-w-[8rem] md:max-w-[10rem] lg:max-w-[7rem] xl:max-w-[10rem]"
-                    >
-                      Hi, {authUser.firstName}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => void handleLogout()}
-                      className={`${SECONDARY_BUTTON} shrink-0 px-3 py-1.5 text-xs`}
-                    >
-                      Log out
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => handleOpenAuth('signin')}
-                      className={`${SECONDARY_BUTTON} shrink-0 px-3 py-1.5 text-xs`}
-                    >
-                      Sign in
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleOpenAuth('signup')}
-                      className={`${PRIMARY_BUTTON} shrink-0 px-3 py-1.5 text-xs`}
-                    >
-                      Sign up
-                    </button>
-                  </>
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-      </header>
-
-      {showSearch && (
-        <div className="border-b border-line/70 bg-graphite-deep/60">
-          <div className="mx-auto max-w-7xl px-4 py-4 sm:px-6 md:py-5 lg:py-4">
-            <div className="mb-3 flex items-center justify-between gap-3 md:mb-4">
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  aria-expanded={filtersOpen}
-                  aria-controls="movie-filters"
-                  onClick={() => setFiltersOpen((open) => !open)}
-                  className={`${SECONDARY_BUTTON} h-9 px-3 md:h-10 md:px-4`}
-                >
-                  <svg
-                    aria-hidden="true"
-                    viewBox="0 0 20 20"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
-                    strokeLinecap="round"
-                    className="h-4 w-4"
-                  >
-                    <path d="M3 5h14M6 10h8M9 15h2" />
-                  </svg>
-                  Filters
-                </button>
-                {catalogFiltersActive && (
-                  <span className="rounded-full border border-accent/40 bg-accent/10 px-2.5 py-1 text-xs font-semibold text-accent md:px-3 md:py-1.5">
-                    Active
-                  </span>
-                )}
-              </div>
-
-              {isDesktopLayout && (
-                <div role="search" className="relative w-52 xl:w-56">
-                  <label htmlFor="movie-search-desktop" className="sr-only">
+            <div className="flex items-center gap-3">
+              {showSearch && (
+                <div role="search" className="relative hidden w-52 lg:block xl:w-56">
+                  <label htmlFor="movie-search" className="sr-only">
                     Search by title
                   </label>
                   <svg
@@ -2081,7 +2005,7 @@ export default function App() {
                     <path d="M13.5 13.5L17 17" />
                   </svg>
                   <input
-                    id="movie-search-desktop"
+                    id="movie-search"
                     type="search"
                     value={searchInput}
                     onChange={(event) => setSearchInput(event.target.value)}
@@ -2090,7 +2014,143 @@ export default function App() {
                   />
                 </div>
               )}
+
+              {authStatus !== 'checking' && authPage === null && (
+                <div className="flex shrink-0 items-center gap-3">
+                  {authUser ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={handleOpenAccount}
+                        aria-label="Open My Account"
+                        className={`flex flex-col items-center gap-1 rounded-lg px-1 py-1 ${FOCUS_RING}`}
+                      >
+                        <UserAvatar user={authUser} sizeClass="h-9 w-9" />
+                        <span className="max-w-[7rem] truncate text-[0.7rem] font-medium leading-none text-muted">
+                          Hi, {authUser.firstName}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleLogout()}
+                        className={`${SECONDARY_BUTTON} shrink-0 px-3 py-1.5 text-xs`}
+                      >
+                        Log out
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenAuth('signin')}
+                        className={`${SECONDARY_BUTTON} shrink-0 px-3 py-1.5 text-xs`}
+                      >
+                        Sign in
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenAuth('signup')}
+                        className={`${PRIMARY_BUTTON} shrink-0 px-3 py-1.5 text-xs`}
+                      >
+                        Sign up
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
             </div>
+          </div>
+
+          {showSearch && (
+            <div className="mt-4 flex items-center gap-3 lg:hidden">
+              <div role="search" className="relative min-w-0 flex-1">
+                <label htmlFor="movie-search-mobile" className="sr-only">
+                  Search by title
+                </label>
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted"
+                >
+                  <circle cx="9" cy="9" r="5.5" />
+                  <path d="M13.5 13.5L17 17" />
+                </svg>
+                <input
+                  id="movie-search-mobile"
+                  type="search"
+                  value={searchInput}
+                  onChange={(event) => setSearchInput(event.target.value)}
+                  placeholder="Search movies"
+                  className={`w-full rounded-full border border-line bg-card/80 py-2 pr-4 pl-10 text-sm text-ink placeholder:text-muted/70 focus:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 ${FOCUS_RING}`}
+                />
+              </div>
+              <button
+                type="button"
+                aria-expanded={filtersOpen}
+                aria-controls="movie-filters"
+                onClick={() => setFiltersOpen((open) => !open)}
+                className={`${SECONDARY_BUTTON} h-10 shrink-0 px-3`}
+              >
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  className="h-4 w-4"
+                >
+                  <path d="M3 5h14M6 10h8M9 15h2" />
+                </svg>
+                Filters
+              </button>
+            </div>
+          )}
+        </div>
+      </header>
+
+      {showSearch && (
+        <div className="border-b border-line/70 bg-graphite-deep/60">
+          <div className="mx-auto max-w-7xl px-4 py-4 sm:px-6 md:py-5 lg:py-4">
+            <div className="mb-3 hidden items-center justify-between gap-3 md:mb-4 lg:flex">
+              <button
+                type="button"
+                aria-expanded={filtersOpen}
+                aria-controls="movie-filters"
+                onClick={() => setFiltersOpen((open) => !open)}
+                className={`${SECONDARY_BUTTON} h-9 px-3 md:h-10 md:px-4`}
+              >
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 20 20"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  className="h-4 w-4"
+                >
+                  <path d="M3 5h14M6 10h8M9 15h2" />
+                </svg>
+                Filters
+              </button>
+              {catalogFiltersActive && (
+                <span className="rounded-full border border-accent/40 bg-accent/10 px-2.5 py-1 text-xs font-semibold text-accent md:px-3 md:py-1.5">
+                  Active
+                </span>
+              )}
+            </div>
+
+            {filtersOpen && catalogFiltersActive && (
+              <div className="mb-3 flex justify-end lg:hidden">
+                <span className="rounded-full border border-accent/40 bg-accent/10 px-2.5 py-1 text-xs font-semibold text-accent">
+                  Active
+                </span>
+              </div>
+            )}
 
             <div id="movie-filters" className={filtersOpen ? 'block' : 'hidden'}>
               {/* Desktop gets the same catalog choice as the mobile bottom
@@ -2218,6 +2278,13 @@ export default function App() {
             onModeChange={setAuthPage}
             onBack={() => setAuthPage(null)}
             onSubmit={handleAuthSubmit}
+          />
+        ) : accountOpen && authUser ? (
+          <MyAccountPage
+            user={authUser}
+            onBack={() => setAccountOpen(false)}
+            onUserChange={(user) => setAuthUser(user)}
+            onAccountDeleted={handleAccountDeleted}
           />
         ) : selectedMedia === null ? (
           view === 'movies' ? (

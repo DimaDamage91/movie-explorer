@@ -1,5 +1,5 @@
 import { Router, type Express, type Response } from 'express';
-import { requireAuth, requireTrustedOrigin } from '../auth/routes.ts';
+import { requireAuth } from '../auth/routes.ts';
 import type { AuthUser } from '../auth/types.ts';
 import { DatabaseNotConfiguredError } from '../db.ts';
 import { libraryService } from './service.ts';
@@ -31,7 +31,6 @@ function requestMovie(body: unknown) {
 
 export function registerLibraryRoutes(app: Express): void {
   const router = Router();
-  router.use(requireTrustedOrigin);
   router.use(requireAuth);
 
   router.get('/', async (_request, response) => {

@@ -5,6 +5,7 @@ import express, { type Express, type Response } from 'express';
 import { registerAuthRoutes } from './auth/routes.ts';
 import { runMigrations } from './db.ts';
 import { registerLibraryRoutes } from './library/routes.ts';
+import { requireTrustedOrigin } from './origin.ts';
 import { movieService } from './movies/movieService.ts';
 import { TmdbApiError, TmdbConfigurationError } from './movies/tmdbMovieRepository.ts';
 import type {
@@ -97,6 +98,10 @@ const packageInfo = JSON.parse(
 
 // The Express app is exported so tests can call it without opening a network port.
 export const app = express();
+
+// Check state-changing requests before parsing their bodies. This protects
+// every /api write endpoint, including future ones, from cross-site requests.
+app.use('/api', requireTrustedOrigin);
 
 // Parse JSON request bodies (needed as soon as you add POST/PUT endpoints).
 app.use(express.json());

@@ -30,15 +30,20 @@ function shouldUseSsl(connectionString: string): boolean {
   );
 }
 
+// `ssl: true` keeps Node's default certificate verification enabled. Neon and
+// Render present publicly trusted certificates, so verification works there
+// while plain local connections are left untouched.
+export function postgresSslOptions(connectionString: string): { ssl: true } | Record<string, never> {
+  return shouldUseSsl(connectionString) ? { ssl: true } : {};
+}
+
 export function getPool(): Pool {
   if (!isDatabaseConfigured()) throw new DatabaseNotConfiguredError();
   if (pool === null) {
     const connectionString = process.env.DATABASE_URL as string;
-    // Hosted Postgres providers such as Neon require TLS. Certificate
-    // verification stays enabled so the connection is protected against MITM.
     pool = new Pool({
       connectionString,
-      ...(shouldUseSsl(connectionString) ? { ssl: true } : {}),
+      ...postgresSslOptions(connectionString),
     });
   }
   return pool;
