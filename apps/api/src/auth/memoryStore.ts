@@ -5,12 +5,19 @@ interface StoredSession {
   expiresAt: Date;
 }
 
+interface StoredResetToken {
+  userId: number;
+  expiresAt: Date;
+  usedAt: Date | null;
+}
+
 // Used only when AUTH_STORE=memory in local automated tests. Passwords are
 // still stored as bcrypt hashes, never as plain text.
 export class MemoryAuthStore implements AuthStore {
   private readonly users = new Map<number, StoredUser>();
   private readonly usersByEmail = new Map<string, StoredUser>();
   private readonly sessions = new Map<string, StoredSession>();
+  private readonly resetTokens = new Map<string, StoredResetToken>();
   private nextId = 1;
 
   async createUser(input: {
@@ -116,5 +123,26 @@ export class MemoryAuthStore implements AuthStore {
 
   async deleteSession(tokenHash: string): Promise<void> {
     this.sessions.delete(tokenHash);
+  }
+
+  async createPasswordResetToken(userId: number, tokenHash: string, expiresAt: Date): Promise<void> {
+    this.resetTokens.set(tokenHash, { userId, expiresAt, usedAt: null });
+  }
+
+  async consumePasswordResetToken(tokenHash: string): Promise<{ userId: number } | null> {
+    const token = this.resetTokens.get(tokenHash);
+    if (!token) return null;
+    if (token.usedAt !== null) return null;
+    if (token.expiresAt.getTime() <= Date.now()) return null;
+    token.usedAt = new Date();
+    return { userId: token.userId };
+  }
+
+  async invalidatePasswordResetTokensForUser(userId: number): Promise<void> {
+    for (const token of this.resetTokens.values()) {
+      if (token.userId === userId && token.usedAt === null) {
+        token.usedAt = new Date();
+      }
+    }
   }
 }

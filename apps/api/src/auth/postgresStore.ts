@@ -146,4 +146,35 @@ export class PostgresAuthStore implements AuthStore {
   async deleteSession(tokenHash: string): Promise<void> {
     await query(`DELETE FROM sessions WHERE token_hash = $1`, [tokenHash]);
   }
+
+  async createPasswordResetToken(userId: number, tokenHash: string, expiresAt: Date): Promise<void> {
+    await query(
+      `INSERT INTO password_reset_tokens (user_id, token_hash, expires_at)
+       VALUES ($1, $2, $3)`,
+      [userId, tokenHash, expiresAt],
+    );
+  }
+
+  async consumePasswordResetToken(tokenHash: string): Promise<{ userId: number } | null> {
+    const result = await query<{ user_id: string | number }>(
+      `UPDATE password_reset_tokens
+       SET used_at = CURRENT_TIMESTAMP
+       WHERE token_hash = $1
+         AND used_at IS NULL
+         AND expires_at > CURRENT_TIMESTAMP
+       RETURNING user_id`,
+      [tokenHash],
+    );
+    const row = result.rows[0];
+    return row ? { userId: Number(row.user_id) } : null;
+  }
+
+  async invalidatePasswordResetTokensForUser(userId: number): Promise<void> {
+    await query(
+      `UPDATE password_reset_tokens
+       SET used_at = CURRENT_TIMESTAMP
+       WHERE user_id = $1 AND used_at IS NULL`,
+      [userId],
+    );
+  }
 }

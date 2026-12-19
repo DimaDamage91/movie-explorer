@@ -17,6 +17,10 @@ export class DuplicateEmailError extends Error {
   }
 }
 
+export interface PasswordResetTokenRecord {
+  userId: number;
+}
+
 export interface AuthStore {
   createUser(input: {
     firstName: string;
@@ -37,4 +41,7 @@ export interface AuthStore {
   createSession(userId: number, tokenHash: string, expiresAt: Date): Promise<void>;
   findSessionUser(tokenHash: string): Promise<AuthUser | null>;
   deleteSession(tokenHash: string): Promise<void>;
+  createPasswordResetToken(userId: number, tokenHash: string, expiresAt: Date): Promise<void>;
+  consumePasswordResetToken(tokenHash: string): Promise<PasswordResetTokenRecord | null>;
+  invalidatePasswordResetTokensForUser(userId: number): Promise<void>;
 }

@@ -101,15 +101,27 @@ export async function updateEmail(input: { email: string }): Promise<AuthUser> {
   return readUser(response, 'Could not update your email');
 }
 
-export async function changePassword(input: {
-  currentPassword: string;
+export async function requestPasswordReset(email: string): Promise<string> {
+  const response = await request('/api/auth/password-reset/request', {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+  });
+  if (!response.ok) throw await readError(response, 'Could not request a password reset');
+  const data = (await response.json()) as { message?: unknown };
+  return typeof data.message === 'string' && data.message !== ''
+    ? data.message
+    : 'If an account exists for that email, a password reset link has been sent.';
+}
+
+export async function confirmPasswordReset(input: {
+  token: string;
   newPassword: string;
 }): Promise<void> {
-  const response = await request('/api/auth/password', {
-    method: 'PATCH',
+  const response = await request('/api/auth/password-reset/confirm', {
+    method: 'POST',
     body: JSON.stringify(input),
   });
-  if (!response.ok) throw await readError(response, 'Could not change your password');
+  if (!response.ok) throw await readError(response, 'Could not reset your password');
 }
 
 export async function updateAvatar(avatarDataUrl: string | null): Promise<AuthUser> {

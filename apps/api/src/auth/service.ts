@@ -1,10 +1,13 @@
 import { createHash, randomBytes } from 'node:crypto';
 import bcrypt from 'bcryptjs';
+import { sendPasswordResetEmail } from './email.ts';
 import { createAuthStore } from './store.ts';
 import { DuplicateEmailError, type AuthUser } from './types.ts';
 
 const SALT_ROUNDS = 10;
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000;
+const PASSWORD_RESET_TTL_MINUTES = 60;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export class ValidationError extends Error {
@@ -73,6 +76,27 @@ function readPassword(value: unknown, field = 'Password'): string {
   return value;
 }
 
+function readResetToken(value: unknown): string {
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw new ValidationError('Reset token is required');
+  }
+  const token = value.trim();
+  if (token.length < 20 || token.length > 300) {
+    throw new ValidationError('Reset token is invalid');
+  }
+  return token;
+}
+
+function appBaseUrl(): string {
+  const configured = process.env.APP_ORIGIN;
+  if (typeof configured === 'string') {
+    const first = configured.split(',')[0]?.trim();
+    if (first) return first.replace(/\/$/, '');
+  }
+  const port = process.env.WEB_PORT ?? '5173';
+  return `http://localhost:${port}`;
+}
+
 function readAvatarDataUrl(value: unknown): string | null {
   if (value === null) return null;
   if (typeof value !== 'string') throw new ValidationError('Avatar image is required');
@@ -92,6 +116,14 @@ function hashSessionToken(token: string): string {
 
 function newSessionToken(): string {
   return randomBytes(32).toString('base64url');
+}
+
+function newPasswordResetToken(): string {
+  return randomBytes(32).toString('base64url');
+}
+
+function hashPasswordResetToken(token: string): string {
+  return createHash('sha256').update(token).digest('hex');
 }
 
 export const authService = {
@@ -164,19 +196,46 @@ export const authService = {
     return user;
   },
 
-  async changePassword(userId: number, input: unknown): Promise<void> {
-    if (!isRecord(input)) throw new ValidationError('Password details are required');
-    const currentPassword = readPassword(input.currentPassword, 'Current password');
+  async requestPasswordReset(input: unknown): Promise<void> {
+    if (!isRecord(input)) throw new ValidationError('Email is required');
+    const email = readEmail(input.email);
+    const store = createAuthStore();
+    const user = await store.findUserByEmail(email);
+
+    // Do not reveal whether the email exists.
+    if (!user) return;
+
+    const token = newPasswordResetToken();
+    const tokenHash = hashPasswordResetToken(token);
+    const expiresAt = new Date(Date.now() + PASSWORD_RESET_TTL_MS);
+    await store.invalidatePasswordResetTokensForUser(user.id);
+    await store.createPasswordResetToken(user.id, tokenHash, expiresAt);
+
+    const resetUrl = new URL('/reset-password', appBaseUrl());
+    resetUrl.searchParams.set('token', token);
+    await sendPasswordResetEmail({
+      to: user.email,
+      resetUrl: resetUrl.toString(),
+      expiresInMinutes: PASSWORD_RESET_TTL_MINUTES,
+    });
+  },
+
+  async resetPassword(input: unknown): Promise<void> {
+    if (!isRecord(input)) throw new ValidationError('Reset details are required');
+    const token = readResetToken(input.token);
     const newPassword = readPassword(input.newPassword, 'New password');
     const store = createAuthStore();
-    const current = await store.findUserById(userId);
-    if (!current) throw new InvalidCredentialsError();
-    const stored = await store.findUserByEmail(current.email);
-    if (!stored || !(await bcrypt.compare(currentPassword, stored.passwordHash))) {
-      throw new ValidationError('Current password is incorrect');
+    const consumed = await store.consumePasswordResetToken(hashPasswordResetToken(token));
+    if (!consumed) {
+      throw new ValidationError('This reset link is invalid or has expired');
     }
+
     const passwordHash = await bcrypt.hash(newPassword, SALT_ROUNDS);
-    await store.updatePasswordHash(userId, passwordHash);
+    const updated = await store.updatePasswordHash(consumed.userId, passwordHash);
+    if (!updated) {
+      throw new ValidationError('This reset link is invalid or has expired');
+    }
+    await store.invalidatePasswordResetTokensForUser(consumed.userId);
   },
 
   async updateAvatar(userId: number, input: unknown): Promise<AuthUser> {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import AuthPage, { type AuthMode } from './AuthPage.tsx';
 import MyAccountPage from './MyAccountPage.tsx';
+import ResetPasswordPage from './ResetPasswordPage.tsx';
 import {
   fetchCurrentUser,
   loginUser,
@@ -1201,6 +1202,12 @@ export default function App() {
   const [authUser, setAuthUser] = useState<AuthUser | null>(null);
   const [authPage, setAuthPage] = useState<AuthMode | null>(null);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [passwordResetOpen, setPasswordResetOpen] = useState(
+    () => typeof window !== 'undefined' && window.location.pathname === '/reset-password',
+  );
+  const [passwordResetToken] = useState<string | null>(() =>
+    typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('token') : null,
+  );
   const [libraryError, setLibraryError] = useState<string | null>(null);
 
   // Filter options come from TMDB metadata, never from the loaded page. Genres
@@ -1743,6 +1750,10 @@ export default function App() {
   function handleGoHome() {
     if (selectedMedia !== null) handleCloseMovie();
     setAccountOpen(false);
+    setPasswordResetOpen(false);
+    if (window.location.pathname !== '/') {
+      window.history.replaceState({}, '', '/');
+    }
     resetCatalog();
     setView('movies');
     setSection('home');
@@ -1750,9 +1761,18 @@ export default function App() {
     setFiltersOpen(false);
   }
 
+  function handleOpenPasswordResetFromLink() {
+    setPasswordResetOpen(false);
+    if (window.location.pathname !== '/') {
+      window.history.replaceState({}, '', '/');
+    }
+    setAuthPage('signin');
+  }
+
   function handleOpenAuth(mode: AuthMode) {
     setLibraryError(null);
     setAccountOpen(false);
+    setPasswordResetOpen(false);
     setAuthPage(mode);
   }
 
@@ -1887,7 +1907,12 @@ export default function App() {
       ? featuredPool[Math.min(featuredPool.length - 1, Math.floor(featuredSeed * featuredPool.length))]
       : undefined;
 
-  const showSearch = authPage === null && !accountOpen && selectedMedia === null && view === 'movies';
+  const showSearch =
+    authPage === null &&
+    !accountOpen &&
+    !passwordResetOpen &&
+    selectedMedia === null &&
+    view === 'movies';
   const isHomeCatalog = section === 'home';
   const catalogCopy = sectionCopy(section);
   const detailsMovie =
@@ -2272,7 +2297,13 @@ export default function App() {
       )}
 
       <main className="mx-auto max-w-7xl px-4 pt-8 pb-28 sm:px-6 lg:pb-16">
-        {authPage !== null ? (
+        {passwordResetOpen ? (
+          <ResetPasswordPage
+            token={passwordResetToken}
+            onBack={handleGoHome}
+            onDone={handleOpenPasswordResetFromLink}
+          />
+        ) : authPage !== null ? (
           <AuthPage
             mode={authPage}
             onModeChange={setAuthPage}

@@ -1,7 +1,7 @@
 import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
-  changePassword,
   deleteAccount,
+  requestPasswordReset,
   updateAvatar,
   updateEmail,
   updateProfile,
@@ -102,12 +102,9 @@ export default function MyAccountPage({
   const [emailError, setEmailError] = useState<string | null>(null);
   const [emailSaved, setEmailSaved] = useState(false);
 
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [passwordBusy, setPasswordBusy] = useState(false);
-  const [passwordError, setPasswordError] = useState<string | null>(null);
-  const [passwordSaved, setPasswordSaved] = useState(false);
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetError, setResetError] = useState<string | null>(null);
+  const [resetMessage, setResetMessage] = useState<string | null>(null);
 
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [avatarError, setAvatarError] = useState<string | null>(null);
@@ -153,25 +150,17 @@ export default function MyAccountPage({
     }
   }
 
-  async function handlePasswordSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setPasswordError(null);
-    setPasswordSaved(false);
-    if (newPassword !== confirmPassword) {
-      setPasswordError('New password and confirmation do not match.');
-      return;
-    }
-    setPasswordBusy(true);
+  async function handlePasswordReset() {
+    setResetBusy(true);
+    setResetError(null);
+    setResetMessage(null);
     try {
-      await changePassword({ currentPassword, newPassword });
-      setCurrentPassword('');
-      setNewPassword('');
-      setConfirmPassword('');
-      setPasswordSaved(true);
+      const message = await requestPasswordReset(user.email);
+      setResetMessage(message);
     } catch (error) {
-      setPasswordError(errorMessage(error, 'Could not change your password.'));
+      setResetError(errorMessage(error, 'Could not send a password reset email.'));
     } finally {
-      setPasswordBusy(false);
+      setResetBusy(false);
     }
   }
 
@@ -380,57 +369,21 @@ export default function MyAccountPage({
         </section>
 
         <section aria-labelledby="password-heading" className={SECTION_CLASS}>
-          <p className="text-xs font-semibold tracking-[0.2em] text-muted uppercase">Change Password</p>
+          <p className="text-xs font-semibold tracking-[0.2em] text-muted uppercase">Reset Password</p>
           <h2 id="password-heading" className="mt-2 text-lg font-semibold text-ink">Password</h2>
-          <p className="mt-1 text-sm text-muted">Use your current password to set a new one.</p>
+          <p className="mt-1 text-sm text-muted">
+            We&apos;ll send a secure password reset link to <span className="font-medium text-ink">{user.email}</span>.
+          </p>
 
-          <form onSubmit={handlePasswordSubmit} className="mt-5 flex flex-col gap-4">
-            <label className={LABEL_CLASS}>
-              Current password
-              <input
-                type="password"
-                name="currentPassword"
-                autoComplete="current-password"
-                value={currentPassword}
-                onChange={(event) => setCurrentPassword(event.target.value)}
-                className={FIELD_CLASS}
-                required
-              />
-            </label>
-            <label className={LABEL_CLASS}>
-              New password
-              <input
-                type="password"
-                name="newPassword"
-                autoComplete="new-password"
-                value={newPassword}
-                onChange={(event) => setNewPassword(event.target.value)}
-                minLength={8}
-                className={FIELD_CLASS}
-                required
-              />
-            </label>
-            <label className={LABEL_CLASS}>
-              Confirm new password
-              <input
-                type="password"
-                name="confirmPassword"
-                autoComplete="new-password"
-                value={confirmPassword}
-                onChange={(event) => setConfirmPassword(event.target.value)}
-                minLength={8}
-                className={FIELD_CLASS}
-                required
-              />
-            </label>
-            {passwordError && <Notice kind="error" message={passwordError} />}
-            {passwordSaved && <Notice kind="success" message="Password changed." />}
+          <div className="mt-5 flex flex-col gap-4">
+            {resetError && <Notice kind="error" message={resetError} />}
+            {resetMessage && <Notice kind="success" message={resetMessage} />}
             <div>
-              <button type="submit" disabled={passwordBusy} className={PRIMARY_BUTTON}>
-                {passwordBusy ? 'Saving…' : 'Change password'}
+              <button type="button" onClick={() => void handlePasswordReset()} disabled={resetBusy} className={PRIMARY_BUTTON}>
+                {resetBusy ? 'Sending…' : 'Reset Password'}
               </button>
             </div>
-          </form>
+          </div>
         </section>
       </div>
 

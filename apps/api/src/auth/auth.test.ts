@@ -286,4 +286,59 @@ describe('user-scoped library API', () => {
     const invalidType = await agent.delete('/api/library/watched/cartoon/1');
     expect(invalidType.status).toBe(400);
   });
+
+  it('sends a reset link and resets the password with a single-use token', async () => {
+    const input = registration();
+    await request(app).post('/api/auth/register').send(input);
+
+    const seen: string[] = [];
+    const originalInfo = console.info;
+    console.info = (...args: unknown[]) => {
+      seen.push(args.map(String).join(' '));
+    };
+
+    try {
+      const resetRequest = await request(app)
+        .post('/api/auth/password-reset/request')
+        .send({ email: input.email });
+      expect(resetRequest.status).toBe(202);
+      expect(resetRequest.body.message).toMatch(/reset link/i);
+    } finally {
+      console.info = originalInfo;
+    }
+
+    const linkLine = seen.find((line) => line.includes('/reset-password?token='));
+    expect(linkLine).toBeTruthy();
+    const token = new URL(linkLine!.split(' ').at(-1) as string).searchParams.get('token');
+    expect(token).toBeTruthy();
+
+    const confirm = await request(app)
+      .post('/api/auth/password-reset/confirm')
+      .send({ token, newPassword: 'new-password-123' });
+    expect(confirm.status).toBe(204);
+
+    const oldPassword = await request(app)
+      .post('/api/auth/login')
+      .send({ email: input.email, password: input.password });
+    expect(oldPassword.status).toBe(401);
+
+    const newPassword = await request(app)
+      .post('/api/auth/login')
+      .send({ email: input.email, password: 'new-password-123' });
+    expect(newPassword.status).toBe(200);
+
+    const reused = await request(app)
+      .post('/api/auth/password-reset/confirm')
+      .send({ token, newPassword: 'another-password-123' });
+    expect(reused.status).toBe(400);
+    expect(reused.body.error).toMatch(/invalid|expired/i);
+  });
+
+  it('does not reveal whether a reset email exists', async () => {
+    const response = await request(app)
+      .post('/api/auth/password-reset/request')
+      .send({ email: uniqueEmail() });
+    expect(response.status).toBe(202);
+    expect(response.body.message).toMatch(/reset link/i);
+  });
 });

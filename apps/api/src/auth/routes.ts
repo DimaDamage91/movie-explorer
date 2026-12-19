@@ -136,9 +136,20 @@ export function registerAuthRoutes(app: Express): void {
     }
   });
 
-  app.patch('/api/auth/password', requireAuth, async (request, response) => {
+  app.post('/api/auth/password-reset/request', async (request, response) => {
     try {
-      await authService.changePassword(authenticatedUser(response).id, request.body);
+      await authService.requestPasswordReset(request.body);
+      response.status(202).json({
+        message: 'If an account exists for that email, a password reset link has been sent.',
+      });
+    } catch (error) {
+      sendAuthError(response, error);
+    }
+  });
+
+  app.post('/api/auth/password-reset/confirm', async (request, response) => {
+    try {
+      await authService.resetPassword(request.body);
       response.status(204).end();
     } catch (error) {
       sendAuthError(response, error);
