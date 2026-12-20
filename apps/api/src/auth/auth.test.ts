@@ -1,9 +1,10 @@
 import request from 'supertest';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { app } from '../server.ts';
 import type { Movie } from '../movies/types.ts';
 import { SESSION_COOKIE } from './routes.ts';
 import { createAuthStore } from './store.ts';
+import * as emailModule from './email.ts';
 
 // Fast unit/integration tests use the in-memory adapter. Password hashing and
 // session-token hashing are identical to the PostgreSQL implementation.
@@ -340,5 +341,48 @@ describe('user-scoped library API', () => {
       .send({ email: uniqueEmail() });
     expect(response.status).toBe(202);
     expect(response.body.message).toMatch(/reset link/i);
+  });
+
+  it('logs the failing reset operation with sanitized diagnostics and keeps the generic response', async () => {
+    const input = registration();
+    await request(app).post('/api/auth/register').send(input);
+
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(emailModule, 'sendPasswordResetEmail').mockRejectedValueOnce(
+      new Error(
+        `Password reset email delivery failed (403): {"message":"bad sender ${input.email}","to":"${input.email}","endpoint":"https://api.resend.com/emails?token=secret-token"}`,
+      ),
+    );
+
+    const response = await request(app)
+      .post('/api/auth/password-reset/request')
+      .send({ email: input.email });
+
+    expect(response.status).toBe(500);
+    expect(response.body).toEqual({ error: 'Authentication request failed' });
+
+    const diagnosticCall = consoleError.mock.calls.find(
+      (call) => call[0] === '[auth] Password reset request failed',
+    );
+    expect(diagnosticCall).toBeTruthy();
+
+    const details = diagnosticCall?.[1] as Record<string, unknown>;
+    expect(details).toMatchObject({
+      operation: 'send_password_reset_email',
+      errorName: 'Error',
+    });
+    expect(String(details.message)).toContain('Password reset email delivery failed');
+    expect(String(details.message)).not.toContain(input.email);
+    expect(String(details.message)).not.toContain('secret-token');
+    expect(String(details.message)).toContain('[redacted-email]');
+    expect(String(details.message)).toContain('[redacted-url]');
+
+    const loggedText = consoleError.mock.calls
+      .flatMap((call) => call.map((value) => (typeof value === 'string' ? value : JSON.stringify(value))))
+      .join('\n');
+    expect(loggedText).not.toContain(input.password);
+    expect(loggedText).not.toContain(input.email);
+    expect(loggedText).not.toContain('/reset-password?token=');
+    expect(loggedText).not.toContain('Bearer ');
   });
 });

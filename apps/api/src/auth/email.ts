@@ -11,6 +11,16 @@ function readConfig(name: string): string | undefined {
   return trimmed === '' ? undefined : trimmed;
 }
 
+function sanitizeProviderDetail(detail: string): string {
+  const trimmed = detail.trim();
+  if (!trimmed) return '';
+  const withoutSensitiveValues = trimmed
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[redacted-email]')
+    .replace(/https?:\/\/[^\s)'"`]+/gi, '[redacted-url]')
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [redacted]');
+  return withoutSensitiveValues.slice(0, 200);
+}
+
 export async function sendPasswordResetEmail(input: PasswordResetEmailInput): Promise<void> {
   const from = readConfig('EMAIL_FROM');
   const resendApiKey = readConfig('RESEND_API_KEY');
@@ -40,24 +50,33 @@ export async function sendPasswordResetEmail(input: PasswordResetEmailInput): Pr
   `.trim();
 
   if (resendApiKey && from) {
-    const response = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${resendApiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        from,
-        to: [input.to],
-        subject,
-        text,
-        html,
-      }),
-    });
+    let response: Response;
+    try {
+      response = await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendApiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from,
+          to: [input.to],
+          subject,
+          text,
+          html,
+        }),
+      });
+    } catch (error) {
+      const reason = error instanceof Error ? error.name : 'Error';
+      throw new Error(`Password reset email delivery request failed (${reason})`);
+    }
 
     if (!response.ok) {
       const detail = await response.text().catch(() => '');
-      throw new Error(`Password reset email delivery failed (${response.status})${detail ? `: ${detail}` : ''}`);
+      const safeDetail = sanitizeProviderDetail(detail);
+      throw new Error(
+        `Password reset email delivery failed (${response.status})${safeDetail ? `: ${safeDetail}` : ''}`,
+      );
     }
     return;
   }

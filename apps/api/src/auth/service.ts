@@ -10,6 +10,52 @@ const PASSWORD_RESET_TTL_MS = 60 * 60 * 1000;
 const PASSWORD_RESET_TTL_MINUTES = 60;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+type PasswordResetRequestOperation =
+  | 'find_user_by_email'
+  | 'invalidate_previous_password_reset_tokens'
+  | 'create_password_reset_token'
+  | 'send_password_reset_email';
+
+function sanitizeDiagnosticText(value: string): string {
+  return value
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[redacted-email]')
+    .replace(/https?:\/\/[^\s)'"`]+/gi, '[redacted-url]')
+    .replace(/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [redacted]')
+    .replace(/\b(token_hash|password_hash|password|resetUrl|sessionToken)=([^\s,;]+)/gi, '$1=[redacted]');
+}
+
+function logPasswordResetRequestFailure(
+  operation: PasswordResetRequestOperation,
+  error: unknown,
+): void {
+  const errorName = error instanceof Error && error.name ? error.name : 'Error';
+  const rawMessage = error instanceof Error ? error.message : String(error);
+  const message = sanitizeDiagnosticText(rawMessage);
+  const stack =
+    error instanceof Error && typeof error.stack === 'string'
+      ? sanitizeDiagnosticText(error.stack)
+      : undefined;
+
+  console.error('[auth] Password reset request failed', {
+    operation,
+    errorName,
+    message,
+    ...(stack ? { stack } : {}),
+  });
+}
+
+async function runPasswordResetRequestOperation<T>(
+  operation: PasswordResetRequestOperation,
+  action: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await action();
+  } catch (error) {
+    logPasswordResetRequestFailure(operation, error);
+    throw error;
+  }
+}
+
 export class ValidationError extends Error {
   readonly status = 400;
 
@@ -200,7 +246,9 @@ export const authService = {
     if (!isRecord(input)) throw new ValidationError('Email is required');
     const email = readEmail(input.email);
     const store = createAuthStore();
-    const user = await store.findUserByEmail(email);
+    const user = await runPasswordResetRequestOperation('find_user_by_email', () =>
+      store.findUserByEmail(email),
+    );
 
     // Do not reveal whether the email exists.
     if (!user) return;
@@ -208,16 +256,22 @@ export const authService = {
     const token = newPasswordResetToken();
     const tokenHash = hashPasswordResetToken(token);
     const expiresAt = new Date(Date.now() + PASSWORD_RESET_TTL_MS);
-    await store.invalidatePasswordResetTokensForUser(user.id);
-    await store.createPasswordResetToken(user.id, tokenHash, expiresAt);
+    await runPasswordResetRequestOperation('invalidate_previous_password_reset_tokens', () =>
+      store.invalidatePasswordResetTokensForUser(user.id),
+    );
+    await runPasswordResetRequestOperation('create_password_reset_token', () =>
+      store.createPasswordResetToken(user.id, tokenHash, expiresAt),
+    );
 
     const resetUrl = new URL('/reset-password', appBaseUrl());
     resetUrl.searchParams.set('token', token);
-    await sendPasswordResetEmail({
-      to: user.email,
-      resetUrl: resetUrl.toString(),
-      expiresInMinutes: PASSWORD_RESET_TTL_MINUTES,
-    });
+    await runPasswordResetRequestOperation('send_password_reset_email', () =>
+      sendPasswordResetEmail({
+        to: user.email,
+        resetUrl: resetUrl.toString(),
+        expiresInMinutes: PASSWORD_RESET_TTL_MINUTES,
+      }),
+    );
   },
 
   async resetPassword(input: unknown): Promise<void> {
