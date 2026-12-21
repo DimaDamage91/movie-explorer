@@ -133,12 +133,42 @@ function readResetToken(value: unknown): string {
   return token;
 }
 
+export class ConfigurationError extends Error {
+  readonly status = 503;
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'ConfigurationError';
+  }
+}
+
 function appBaseUrl(): string {
   const configured = process.env.APP_ORIGIN;
-  if (typeof configured === 'string') {
-    const first = configured.split(',')[0]?.trim();
-    if (first) return first.replace(/\/$/, '');
+  const first = typeof configured === 'string' ? configured.split(',')[0]?.trim() : undefined;
+
+  if (first) {
+    let origin: URL;
+    try {
+      origin = new URL(first);
+    } catch {
+      throw new ConfigurationError(
+        'Password reset is not configured: APP_ORIGIN must be a valid absolute URL (for example https://your-frontend.example).',
+      );
+    }
+    if (origin.protocol !== 'http:' && origin.protocol !== 'https:') {
+      throw new ConfigurationError(
+        'Password reset is not configured: APP_ORIGIN must start with http:// or https://.',
+      );
+    }
+    return origin.origin;
   }
+
+  if (process.env.NODE_ENV === 'production') {
+    throw new ConfigurationError(
+      'Password reset is not configured: APP_ORIGIN must be set to the deployed MovieNote frontend URL.',
+    );
+  }
+
   const port = process.env.WEB_PORT ?? '5173';
   return `http://localhost:${port}`;
 }
@@ -245,6 +275,7 @@ export const authService = {
   async requestPasswordReset(input: unknown): Promise<void> {
     if (!isRecord(input)) throw new ValidationError('Email is required');
     const email = readEmail(input.email);
+    const resetBaseUrl = appBaseUrl();
     const store = createAuthStore();
     const user = await runPasswordResetRequestOperation('find_user_by_email', () =>
       store.findUserByEmail(email),
@@ -263,7 +294,7 @@ export const authService = {
       store.createPasswordResetToken(user.id, tokenHash, expiresAt),
     );
 
-    const resetUrl = new URL('/reset-password', appBaseUrl());
+    const resetUrl = new URL('/reset-password', resetBaseUrl);
     resetUrl.searchParams.set('token', token);
     await runPasswordResetRequestOperation('send_password_reset_email', () =>
       sendPasswordResetEmail({

@@ -2,6 +2,7 @@ import type { Express, NextFunction, Request, Response } from 'express';
 import { DatabaseNotConfiguredError } from '../db.ts';
 import {
   authService,
+  ConfigurationError,
   DuplicateEmailError,
   InvalidCredentialsError,
   SESSION_MAX_AGE_MS,
@@ -54,6 +55,11 @@ function sendAuthError(response: Response, error: unknown): void {
   }
   if (error instanceof InvalidCredentialsError) {
     response.status(401).json({ error: error.message });
+    return;
+  }
+  if (error instanceof ConfigurationError) {
+    console.error('[auth] Password reset configuration error', { message: error.message });
+    response.status(503).json({ error: error.message });
     return;
   }
   if (error instanceof DatabaseNotConfiguredError) {

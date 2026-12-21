@@ -6,6 +6,9 @@ import { SESSION_COOKIE } from './routes.ts';
 import { createAuthStore } from './store.ts';
 import * as emailModule from './email.ts';
 
+const originalAppOrigin = process.env.APP_ORIGIN;
+const originalNodeEnv = process.env.NODE_ENV;
+
 // Fast unit/integration tests use the in-memory adapter. Password hashing and
 // session-token hashing are identical to the PostgreSQL implementation.
 process.env.AUTH_STORE = 'memory';
@@ -216,6 +219,19 @@ describe('origin protection for state-changing requests', () => {
 });
 
 describe('user-scoped library API', () => {
+  afterEach(() => {
+    if (originalAppOrigin === undefined) {
+      delete process.env.APP_ORIGIN;
+    } else {
+      process.env.APP_ORIGIN = originalAppOrigin;
+    }
+    if (originalNodeEnv === undefined) {
+      delete process.env.NODE_ENV;
+    } else {
+      process.env.NODE_ENV = originalNodeEnv;
+    }
+  });
+
   it('stores library data for the signed-in user only', async () => {
     const first = request.agent(app);
     const second = request.agent(app);
@@ -291,6 +307,7 @@ describe('user-scoped library API', () => {
   it('sends a reset link and resets the password with a single-use token', async () => {
     const input = registration();
     await request(app).post('/api/auth/register').send(input);
+    process.env.APP_ORIGIN = 'https://movienote.example';
 
     const seen: string[] = [];
     const originalInfo = console.info;
@@ -310,7 +327,10 @@ describe('user-scoped library API', () => {
 
     const linkLine = seen.find((line) => line.includes('/reset-password?token='));
     expect(linkLine).toBeTruthy();
-    const token = new URL(linkLine!.split(' ').at(-1) as string).searchParams.get('token');
+    const resetUrl = new URL(linkLine!.split(' ').at(-1) as string);
+    expect(resetUrl.origin).toBe('https://movienote.example');
+    expect(resetUrl.pathname).toBe('/reset-password');
+    const token = resetUrl.searchParams.get('token');
     expect(token).toBeTruthy();
 
     const confirm = await request(app)
@@ -333,6 +353,30 @@ describe('user-scoped library API', () => {
       .send({ token, newPassword: 'another-password-123' });
     expect(reused.status).toBe(400);
     expect(reused.body.error).toMatch(/invalid|expired/i);
+  });
+
+  it('fails clearly in production when APP_ORIGIN is missing', async () => {
+    const input = registration();
+    await request(app).post('/api/auth/register').send(input);
+    process.env.NODE_ENV = 'production';
+    delete process.env.APP_ORIGIN;
+
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const response = await request(app)
+      .post('/api/auth/password-reset/request')
+      .send({ email: input.email });
+
+    expect(response.status).toBe(503);
+    expect(response.body).toEqual({
+      error:
+        'Password reset is not configured: APP_ORIGIN must be set to the deployed MovieNote frontend URL.',
+    });
+
+    const configLog = consoleError.mock.calls.find(
+      (call) => call[0] === '[auth] Password reset configuration error',
+    );
+    expect(configLog).toBeTruthy();
   });
 
   it('does not reveal whether a reset email exists', async () => {
