@@ -1,54 +1,235 @@
 # MovieNote
 
-A full-stack MovieNote for browsing popular movies, searching by title, viewing details, keeping a Watchlist and remembering what you have watched. Guests use browser storage; registered users get private, PostgreSQL-backed accounts with bcrypt password hashes and HttpOnly cookie sessions. Guest libraries are imported on sign up/sign in. Movie data comes from [The Movie Database (TMDB)](https://developer.themoviedb.org/docs) through the Express backend; the browser never sees the TMDB credentials.
+**MovieNote** is a full-stack movie tracking application that helps users discover movies, explore details, build a personal Watchlist, and keep track of watched movies and viewing history.
 
-The project uses an AI-ready React + Express starter with tests and a configured OpenCode environment: requirements → plan → code → checks → deploy.
+The application supports both guest users and registered accounts. Guest data is stored locally in the browser, while registered users have private, persistent libraries stored in PostgreSQL.
 
-## The guide
+## Live Demo
 
-Follow the steps in order. Every step ends with a concrete result you can check.
+**Live Application:** [MovieNote](https://movie-explorer-3l5l.onrender.com)
 
-Step 2 is about the product: do it in any AI chat. **From Step 3 on, work in OpenCode** inside your repository: the agent reads your requirements and planned feature, explains the trade-offs and records decisions in your files.
+## Features
 
-| Step | What you do | Result |
-| --- | --- | --- |
-| [1. Setup](docs/guide/01-setup.md) | Create your repo, run the app, connect OpenCode | App runs, tests pass, the agent answers |
-| [2. Idea and scope](docs/guide/02-idea-and-scope.md) | Pick a unique idea, a small MVP and the next feature (any AI chat) | Brief, `docs/glossary.md`, `docs/features/`, `data/seed.json` |
-| [3. Data, key decisions and hosting](docs/guide/03-data-and-hosting.md) | Decide storage, key decisions and hosting; connect the database | Decisions in `docs/architecture.md`, `.env` |
-| [4. Requirements](docs/guide/04-requirements.md) | Turn the brief into testable requirements with the agent | Complete `docs/requirements.md` |
-| [5. Architecture](docs/guide/05-architecture.md) | Agree on data model, code structure and libraries with an architect agent | `docs/architecture/` folder, `architect` agent |
-| [6. Build the MVP](docs/guide/06-build-the-mvp.md) | Plan → implement → verify, one story at a time | Working MVP, green checks, commits |
-| [7. Add a feature](docs/guide/07-add-a-feature.md) *(optional)* | Add one substantial feature with the full AI workflow | Feature merged with tests and updated docs |
-| [8. Deploy](docs/guide/08-deploy.md) *(optional)* | Put the app online for free | Public URL |
-| [9. Portfolio](docs/guide/09-portfolio.md) | Make the repo describe **your** app, remove this guide | Portfolio-ready repository |
+### Movie Discovery
 
-## Quick start
+- Browse popular movies using data from The Movie Database (TMDB).
+- Search for movies by title.
+- View detailed movie information.
+- Explore movies, animation, and series.
+- Filter and discover content using advanced search options.
+- View movie trailers where available.
 
-Requires Git, Node.js 22.18+, a TMDB account and PostgreSQL (only for accounts).
+### Personal Library
+
+- Add movies to your Watchlist.
+- Track movies you have watched.
+- Keep a viewing history with viewing dates.
+- Organize your personal movie collection.
+- Access your library across sessions.
+
+### Authentication and User Accounts
+
+- User registration with first name, last name, email, and password.
+- Secure login and logout.
+- Password hashing using bcrypt.
+- HTTP-only cookie-based authentication sessions.
+- Persistent authentication across page refreshes and browser restarts.
+- Private user libraries with server-side data isolation.
+- Guest library import during registration or login.
+
+### Guest Mode
+
+- Use the application without creating an account.
+- Store library data in browser localStorage.
+- Import guest library items into a registered account.
+- Continue using the application without authentication.
+
+## Technology Stack
+
+### Frontend
+
+- **React 19** — component-based user interface.
+- **TypeScript** — static typing and improved maintainability.
+- **Vite** — frontend development server and build tool.
+- **Tailwind CSS** — utility-first styling.
+- **React Testing Library** — frontend component testing.
+- **Vitest** — frontend unit and integration testing.
+
+### Backend
+
+- **Node.js** — JavaScript runtime.
+- **Express 5** — REST API and server-side application logic.
+- **TypeScript** — type-safe backend development.
+- **PostgreSQL** — persistent relational database.
+- **bcrypt** — secure password hashing.
+- **HTTP-only cookies** — session-based authentication.
+
+### External API
+
+- **TMDB API** — movie information, search results, posters, and related content.
+
+TMDB requests are handled through the Express backend. API credentials are stored in server-side environment variables and are never exposed to the browser.
+
+### Testing and Code Quality
+
+- **Vitest** — unit and integration tests.
+- **React Testing Library** — frontend behavior testing.
+- **Supertest** — backend API testing.
+- **Playwright** — end-to-end testing.
+- **ESLint** — code linting.
+- **TypeScript** — static type checking.
+
+## Application Architecture
+
+MovieNote follows a client-server architecture.
+
+```text
+                 Browser
+                    |
+                    v
+             React Frontend
+              (Vite + TS)
+                    |
+                    v
+             Express REST API
+                    |
+          +---------+---------+
+          |                   |
+          v                   v
+      PostgreSQL           TMDB API
+     User Accounts       Movie Data
+     User Libraries
+     Authentication
+```
+
+### Data Storage
+
+The application uses two storage approaches:
+
+**Guest users**
+
+- Library data is stored in browser localStorage.
+- No account is required.
+
+**Registered users**
+
+- User accounts and library data are stored in PostgreSQL.
+- Passwords are stored as bcrypt hashes.
+- Authentication uses HTTP-only cookies.
+- Each user can access only their own library.
+- Library data persists across sessions and devices.
+
+When a guest registers or signs in, their local library is imported into their account without duplicating existing items or overwriting existing account data.
+
+## Project Structure
+
+```text
+.
+├── apps/
+│   ├── web/                 # React frontend
+│   └── api/                 # Express backend
+├── e2e/                     # Playwright end-to-end tests
+├── docs/                    # Project documentation
+├── .opencode/               # OpenCode agents and commands
+├── AGENTS.md                # AI agent instructions
+├── opencode.jsonc           # OpenCode configuration
+├── .env.example             # Environment variable template
+├── package.json             # Root workspace configuration
+└── README.md
+```
+
+## Getting Started
+
+### Prerequisites
+
+- Node.js 22.18 or newer
+- npm
+- TMDB API credentials
+- PostgreSQL database (required for registered accounts)
+
+### Installation
+
+Clone the repository:
+
+```bash
+git clone https://github.com/DimaDamage91/movie-explorer.git
+cd movie-explorer
+```
+
+Install dependencies:
 
 ```bash
 npm install
-cp .env.example .env   # add TMDB_ACCESS_TOKEN or TMDB_API_KEY; add DATABASE_URL for accounts
-npm run dev            # API on http://localhost:3001, frontend on http://localhost:5173
-npm run test           # unit tests
-npm run verify         # lint + typecheck + tests + build
 ```
 
-TMDB credentials: create them at https://www.themoviedb.org/settings/api and read [Configure TMDB](docs/development.md#configure-tmdb). For account routes, set `DATABASE_URL`; migrations run on API start. Without credentials the app still starts in guest mode, but the movie list shows an error with a retry button and account routes return `503`.
+Create your local environment file:
 
-Details: [docs/development.md](docs/development.md).
-
-## What is inside
-
-```
-apps/web/        React 19 + Vite + Tailwind CSS frontend
-apps/api/        Express 5 backend: TMDB repository/service behind /api/movies
-e2e/             Playwright end-to-end tests with a local TMDB fixture
-docs/            requirements.md, architecture.md, glossary.md, development.md, guide/, demo/ (webinar notes)
-.opencode/       AI agents (analyst; subagents frontend, backend, reviewer) and commands (/plan-feature, /implement, /verify)
-AGENTS.md        rules for AI agents
-opencode.jsonc   OpenCode configuration and permissions
-.env.example     TMDB configuration names and fake/empty values
+```bash
+cp .env.example .env
 ```
 
-React · Vite · Tailwind CSS · TypeScript · Node.js · Express · Vitest · React Testing Library · Supertest · Playwright · ESLint
+Configure the required environment variables in `.env`.
+
+### Environment Variables
+
+The application uses environment variables for API credentials and database configuration.
+
+| Variable            | Description                                              |
+| ------------------- | -------------------------------------------------------- |
+| `TMDB_ACCESS_TOKEN` | TMDB API access token                                    |
+| `TMDB_API_KEY`      | TMDB API key (if configured instead of the access token) |
+| `DATABASE_URL`      | PostgreSQL connection string                             |
+
+Use the variable names and configuration documented in `.env.example` and `docs/development.md`.
+
+Never commit real API credentials, database passwords, or other secrets to the repository.
+
+### Running Locally
+
+Start the development environment:
+
+```bash
+npm run dev
+```
+
+Default development URLs:
+
+- Frontend: http://localhost:5173
+- Backend API: http://localhost:3001
+
+### Running Tests
+
+Run unit and integration tests:
+
+```bash
+npm run test
+```
+
+Run the complete verification workflow:
+
+```bash
+npm run verify
+```
+
+The verification workflow includes linting, type checking, tests, and production builds.
+
+## Deployment
+
+The application is deployed using **Render**, with **Neon PostgreSQL** as the managed database provider.
+
+- Render hosts the application and Express backend.
+- Neon provides persistent PostgreSQL storage.
+- Environment variables are configured through the deployment environment.
+- TMDB credentials remain on the server side.
+
+## Third-Party Services
+
+- [The Movie Database (TMDB)](https://www.themoviedb.org/) — movie metadata and related content.
+- [Render](https://render.com/) — application hosting.
+- [Neon](https://neon.com/) — managed PostgreSQL database.
+
+This product uses the TMDB API but is not endorsed or certified by TMDB.
+
+---
+
+**MovieNote** — Discover movies. Build your watchlist. Remember what you've watched.
