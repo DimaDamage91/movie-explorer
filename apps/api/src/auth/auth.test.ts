@@ -149,6 +149,12 @@ describe('authentication', () => {
 
     const write = await request(app).post('/api/library/watchlist').send({ movie });
     expect(write.status).toBe(401);
+
+    const watched = await request(app).post('/api/library/watched').send({ movie });
+    expect(watched.status).toBe(401);
+
+    const remove = await request(app).delete(`/api/library/watchlist/movie/${movie.id}`);
+    expect(remove.status).toBe(401);
   });
 });
 
@@ -263,31 +269,22 @@ describe('user-scoped library API', () => {
     expect((await second.get('/api/library')).body.history).toEqual([]);
   });
 
-  it('imports guest data without duplicating or overwriting account data', async () => {
+  it('does not offer a guest library import endpoint', async () => {
     const agent = request.agent(app);
     await agent.post('/api/auth/register').send(registration());
     await agent.post('/api/library/watched').send({ movie });
 
-    const guestMovie: Movie = {
-      ...movie,
-      id: 22,
-      title: 'Imported Movie',
-    };
     const importResponse = await agent.post('/api/library/import').send({
-      watchlist: [{ movie: movie, addedAt: '2026-01-01T00:00:00.000Z' }],
-      watched: [{ movie: guestMovie, watchedAt: '2026-01-02T00:00:00.000Z' }],
-      history: [{ movie: guestMovie, viewedAt: '2026-01-03T00:00:00.000Z' }],
+      watchlist: [{ movie, addedAt: '2026-01-01T00:00:00.000Z' }],
     });
-    expect(importResponse.status).toBe(200);
+    expect(importResponse.status).toBe(404);
 
+    // An existing account library is not modified by the rejected request.
     const library = await agent.get('/api/library');
     expect(library.body.watchlist).toEqual([]);
-    expect(library.body.watched).toHaveLength(2);
-    expect(library.body.watched.map((entry: { movieId: number }) => entry.movieId)).toEqual(
-      expect.arrayContaining([movie.id, guestMovie.id]),
-    );
-    expect(library.body.history).toHaveLength(1);
-    expect(library.body.history[0].movieId).toBe(guestMovie.id);
+    expect(library.body.watched).toHaveLength(1);
+    expect(library.body.watched[0].movieId).toBe(movie.id);
+    expect(library.body.history).toEqual([]);
   });
 
   it('validates library payloads and ids', async () => {

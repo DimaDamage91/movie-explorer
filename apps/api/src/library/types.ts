@@ -40,5 +40,4 @@ export interface LibraryStore {
   markWatched(userId: number, movie: Movie, watchedAt: string): Promise<WatchedEntry>;
   removeWatched(userId: number, mediaType: MediaType, movieId: number): Promise<boolean>;
   addHistory(userId: number, entry: HistoryEntry): Promise<HistoryEntry>;
-  import(userId: number, data: LibraryData): Promise<void>;
 }

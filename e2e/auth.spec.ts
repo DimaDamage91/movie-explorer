@@ -89,7 +89,7 @@ test('all three Library tabs stay visible on a phone without horizontal scrollin
   expect(scrollWidth).toBeLessThanOrEqual(375);
 });
 
-test('guest Library is imported on sign up and survives logout, reload and sign in', async ({ page }) => {
+test('guest library actions are blocked and no browser data is imported on sign up', async ({ page }) => {
   const api = await request.newContext();
   const protectedResponse = await api.get('/api/library');
   expect(protectedResponse.status()).toBe(401);
@@ -101,33 +101,28 @@ test('guest Library is imported on sign up and survives logout, reload and sign 
     .filter({ has: page.getByRole('heading', { name: 'The Matrix', level: 3 }) });
   await matrixCard.getByRole('button', { name: 'Add The Matrix to Watchlist' }).click();
 
-  const email = uniqueEmail('import');
+  const alert = page.getByRole('alert');
+  await expect(alert).toContainText('Log in or register to add movies to your Watchlist.');
+  await expect(alert.getByRole('button', { name: 'Sign in' })).toBeVisible();
+  await expect(alert.getByRole('button', { name: 'Sign up' })).toBeVisible();
+
+  const email = uniqueEmail('no-import');
   await signUp(page, email, 'Ada');
 
-  await page.getByRole('button', { name: /Watchlist \(\d+\)/ }).click();
-  await expect(page.getByRole('heading', { level: 3, name: 'The Matrix' })).toBeVisible();
+  await page.getByRole('button', { name: /Watchlist \(0\)/ }).click();
+  await expect(page.getByText('Your Watchlist is empty')).toBeVisible();
 
   const storage = await page.evaluate(() => JSON.stringify(window.localStorage));
   expect(storage).not.toContain('a-secure-password');
   expect(storage).not.toContain('movienote_session');
+  expect(storage).not.toContain('movie-explorer.watchlist');
+  expect(storage).not.toContain('movie-explorer.watched');
+  expect(storage).not.toContain('movie-explorer.history');
 
   await page.reload();
   await expect(page.getByText('Hi, Ada')).toBeVisible();
-  await page.getByRole('button', { name: /Watchlist \(\d+\)/ }).click();
-  await expect(page.getByRole('heading', { level: 3, name: 'The Matrix' })).toBeVisible();
-
-  await page.getByRole('button', { name: 'Log out' }).click();
-  await expect(page.getByRole('button', { name: 'Sign in' })).toBeVisible();
   await page.getByRole('button', { name: /Watchlist \(0\)/ }).click();
   await expect(page.getByText('Your Watchlist is empty')).toBeVisible();
-
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.getByLabel('Email').fill(email);
-  await page.getByLabel('Password').fill('a-secure-password');
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.getByText('Hi, Ada')).toBeVisible();
-  await page.getByRole('button', { name: /Watchlist \(\d+\)/ }).click();
-  await expect(page.getByRole('heading', { level: 3, name: 'The Matrix' })).toBeVisible();
 });
 
 test('one account cannot see or delete another account’s library data', async ({ page }) => {
@@ -135,11 +130,15 @@ test('one account cannot see or delete another account’s library data', async 
   const secondEmail = uniqueEmail('second');
 
   await page.goto('/');
+  await signUp(page, firstEmail, 'Grace');
+
   const matrixCard = page
     .locator('li')
     .filter({ has: page.getByRole('heading', { name: 'The Matrix', level: 3 }) });
   await matrixCard.getByRole('button', { name: 'Add The Matrix to Watchlist' }).click();
-  await signUp(page, firstEmail, 'Grace');
+  await expect(
+    matrixCard.getByRole('button', { name: 'Remove The Matrix from Watchlist' }),
+  ).toBeVisible();
 
   await page.getByRole('button', { name: 'Log out' }).click();
   await signUp(page, secondEmail, 'Alan');

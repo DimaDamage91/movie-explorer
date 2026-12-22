@@ -25,39 +25,15 @@ import {
   type MovieVideo,
 } from './api.ts';
 import {
-  addToWatchlist,
-  isInWatchlist,
-  loadWatchlist,
-  removeFromWatchlist,
-  saveWatchlist,
-  WATCHLIST_STORAGE_KEY,
-  type WatchlistEntry,
-} from './watchlist.ts';
-import {
-  addHistory,
-  HISTORY_STORAGE_KEY,
-  loadHistory,
-  saveHistory,
-  type HistoryEntry,
-} from './history.ts';
-import {
   addLibraryWatchlist,
   fetchLibrary,
-  importGuestLibrary,
   markLibraryWatched,
   recordLibraryHistory,
   removeLibraryWatched,
   removeLibraryWatchlist,
-} from './library.ts';
-import {
-  addWatched,
-  isWatched,
-  loadWatched,
-  removeWatched,
-  saveWatched,
-  WATCHED_STORAGE_KEY,
+  type WatchlistEntry,
   type WatchedEntry,
-} from './watched.ts';
+} from './library.ts';
 
 // Wait for a short pause in typing so that a request is not sent for every keystroke.
 const SEARCH_DEBOUNCE_MS = 300;
@@ -115,17 +91,44 @@ function formatMovieCount(count: number): string {
   return count === 1 ? '1 movie' : `${count} movies`;
 }
 
-function clearGuestLibrary(): void {
-  window.localStorage.removeItem(WATCHLIST_STORAGE_KEY);
-  window.localStorage.removeItem(WATCHED_STORAGE_KEY);
-  window.localStorage.removeItem(HISTORY_STORAGE_KEY);
+function sameMovie(mediaType: MediaType | undefined, movieId: number, movie: Movie): boolean {
+  return (movie.mediaType ?? 'movie') === (mediaType ?? 'movie') && movie.id === movieId;
+}
+
+function isInWatchlist(
+  entries: WatchlistEntry[],
+  movieId: number,
+  mediaType?: MediaType,
+): boolean {
+  return entries.some((entry) => sameMovie(mediaType, movieId, entry.movie));
+}
+
+function removeFromWatchlist(
+  entries: WatchlistEntry[],
+  movieId: number,
+  mediaType?: MediaType,
+): WatchlistEntry[] {
+  return entries.filter((entry) => !sameMovie(mediaType, movieId, entry.movie));
+}
+
+function isWatched(
+  entries: WatchedEntry[],
+  movieId: number,
+  mediaType?: MediaType,
+): boolean {
+  return entries.some((entry) => sameMovie(mediaType, movieId, entry.movie));
+}
+
+function removeWatched(
+  entries: WatchedEntry[],
+  movieId: number,
+  mediaType?: MediaType,
+): WatchedEntry[] {
+  return entries.filter((entry) => !sameMovie(mediaType, movieId, entry.movie));
 }
 
 function withWatchlistEntry(entries: WatchlistEntry[], entry: WatchlistEntry): WatchlistEntry[] {
-  return [
-    ...removeFromWatchlist(entries, entry.movieId, entry.movie.mediaType),
-    entry,
-  ];
+  return [...removeFromWatchlist(entries, entry.movieId, entry.movie.mediaType), entry];
 }
 
 function withWatchedEntry(entries: WatchedEntry[], entry: WatchedEntry): WatchedEntry[] {
@@ -341,7 +344,7 @@ function useInView<T extends Element>(active = true) {
   return { containerRef: ref, inView };
 }
 
-// Older Watchlist/Watched snapshots were saved before genres, runtime and
+// Older Watchlist/Watched entries were saved before genres, runtime and
 // production countries were stored, so those entries get their metadata loaded
 // once from the API.
 function needsMovieMetadata(movie: Movie): boolean {
@@ -356,7 +359,7 @@ function needsMovieMetadata(movie: Movie): boolean {
 
 function mergeMovieMetadata(movie: Movie, details: Movie | null | undefined): Movie {
   // Ignore unexpected payloads and details from the wrong catalog: movie and TV
-  // ids can overlap in localStorage snapshots.
+  // ids can overlap in stored library entries.
   if (
     !details ||
     typeof details.id !== 'number' ||
@@ -1209,6 +1212,7 @@ export default function App() {
     typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('token') : null,
   );
   const [libraryError, setLibraryError] = useState<string | null>(null);
+  const [authRequiredMessage, setAuthRequiredMessage] = useState<string | null>(null);
 
   // Filter options come from TMDB metadata, never from the loaded page. Genres
   // and the year range follow the selected content type; countries are shared.
@@ -1241,29 +1245,14 @@ export default function App() {
     movieDetailsStatus.state === 'ready',
   );
 
-  const [watchlistEntries, setWatchlistEntries] = useState<WatchlistEntry[]>(() => loadWatchlist());
-  const [watchedEntries, setWatchedEntries] = useState<WatchedEntry[]>(() => loadWatched());
-  const [historyEntries, setHistoryEntries] = useState<HistoryEntry[]>(() => loadHistory());
+  const [watchlistEntries, setWatchlistEntries] = useState<WatchlistEntry[]>([]);
+  const [watchedEntries, setWatchedEntries] = useState<WatchedEntry[]>([]);
   // Movie ids that were already looked up, so a failed lookup is not retried on
   // every render and switching views does not send duplicate requests.
   const attemptedMetadata = useRef<Set<string>>(new Set());
   // One controller for all metadata lookups, cancelled only when the app unmounts
   // so a state update cannot cancel sibling requests.
   const metadataController = useRef<AbortController | null>(null);
-
-  useEffect(() => {
-    // Signed-in libraries live in PostgreSQL; localStorage is only the guest
-    // fallback and a one-time import source after authentication.
-    if (authStatus !== 'authenticated') saveWatchlist(watchlistEntries);
-  }, [watchlistEntries, authStatus]);
-
-  useEffect(() => {
-    if (authStatus !== 'authenticated') saveWatched(watchedEntries);
-  }, [watchedEntries, authStatus]);
-
-  useEffect(() => {
-    if (authStatus !== 'authenticated') saveHistory(historyEntries);
-  }, [historyEntries, authStatus]);
 
   // Restore the session from the HttpOnly cookie on every fresh page load.
   useEffect(() => {
@@ -1286,7 +1275,6 @@ export default function App() {
           if (controller.signal.aborted) return;
           setWatchlistEntries(data.watchlist);
           setWatchedEntries(data.watched);
-          setHistoryEntries(data.history);
         } catch {
           if (!controller.signal.aborted) {
             setLibraryError('Could not load your saved library');
@@ -1494,75 +1482,69 @@ export default function App() {
     return () => metadataController.current?.abort();
   }, []);
 
+  function requireAuthentication(message: string): boolean {
+    if (authUser) return true;
+    setLibraryError(null);
+    setAuthRequiredMessage(message);
+    return false;
+  }
+
   function handleAddToWatchlist(movie: Movie) {
     if (isWatched(watchedEntries, movie.id, movie.mediaType)) return;
-
-    if (authUser) {
-      void addLibraryWatchlist(movie)
-        .then((entry) => {
-          setWatchlistEntries((current) => withWatchlistEntry(current, entry));
-        })
-        .catch((error: unknown) => {
-          setLibraryError(errorMessage(error, 'Could not add the movie to your Watchlist'));
-        });
+    if (
+      !requireAuthentication('Log in or register to add movies to your Watchlist.')
+    ) {
       return;
     }
 
-    setWatchlistEntries((current) => addToWatchlist(current, movie));
+    void addLibraryWatchlist(movie)
+      .then((entry) => {
+        setWatchlistEntries((current) => withWatchlistEntry(current, entry));
+      })
+      .catch((error: unknown) => {
+        setLibraryError(errorMessage(error, 'Could not add the movie to your Watchlist'));
+      });
   }
 
   function handleRemoveFromWatchlist(movie: Movie) {
-    if (authUser) {
-      void removeLibraryWatchlist(movie)
-        .then(() => {
-          setWatchlistEntries((current) =>
-            removeFromWatchlist(current, movie.id, movie.mediaType),
-          );
-        })
-        .catch((error: unknown) => {
-          setLibraryError(errorMessage(error, 'Could not remove the movie from your Watchlist'));
-        });
-      return;
-    }
+    if (!requireAuthentication('Log in or register to change your Watchlist.')) return;
 
-    setWatchlistEntries((current) => removeFromWatchlist(current, movie.id, movie.mediaType));
+    void removeLibraryWatchlist(movie)
+      .then(() => {
+        setWatchlistEntries((current) =>
+          removeFromWatchlist(current, movie.id, movie.mediaType),
+        );
+      })
+      .catch((error: unknown) => {
+        setLibraryError(errorMessage(error, 'Could not remove the movie from your Watchlist'));
+      });
   }
 
   function handleMarkAsWatched(movie: Movie) {
-    if (authUser) {
-      void markLibraryWatched(movie)
-        .then((entry) => {
-          setWatchlistEntries((current) =>
-            removeFromWatchlist(current, movie.id, movie.mediaType),
-          );
-          setWatchedEntries((current) => withWatchedEntry(current, entry));
-        })
-        .catch((error: unknown) => {
-          setLibraryError(errorMessage(error, 'Could not mark the movie as watched'));
-        });
-      return;
-    }
+    if (!requireAuthentication('Log in or register to mark movies as watched.')) return;
 
-    const watchedAt = new Date().toISOString();
-    setWatchlistEntries((current) =>
-      removeFromWatchlist(current, movie.id, movie.mediaType),
-    );
-    setWatchedEntries((current) => addWatched(current, movie, watchedAt));
+    void markLibraryWatched(movie)
+      .then((entry) => {
+        setWatchlistEntries((current) =>
+          removeFromWatchlist(current, movie.id, movie.mediaType),
+        );
+        setWatchedEntries((current) => withWatchedEntry(current, entry));
+      })
+      .catch((error: unknown) => {
+        setLibraryError(errorMessage(error, 'Could not mark the movie as watched'));
+      });
   }
 
   function handleRemoveFromWatched(movie: Movie) {
-    if (authUser) {
-      void removeLibraryWatched(movie)
-        .then(() => {
-          setWatchedEntries((current) => removeWatched(current, movie.id, movie.mediaType));
-        })
-        .catch((error: unknown) => {
-          setLibraryError(errorMessage(error, 'Could not remove the movie from Watched'));
-        });
-      return;
-    }
+    if (!requireAuthentication('Log in or register to change your Watched list.')) return;
 
-    setWatchedEntries((current) => removeWatched(current, movie.id, movie.mediaType));
+    void removeLibraryWatched(movie)
+      .then(() => {
+        setWatchedEntries((current) => removeWatched(current, movie.id, movie.mediaType));
+      })
+      .catch((error: unknown) => {
+        setLibraryError(errorMessage(error, 'Could not remove the movie from Watched'));
+      });
   }
 
   function handleRetry() {
@@ -1675,8 +1657,6 @@ export default function App() {
       void recordLibraryHistory(movie).catch(() => {
         // A history write failure must not block the details view.
       });
-    } else {
-      setHistoryEntries((current) => addHistory(current, movie));
     }
 
     setAccountOpen(false);
@@ -1771,6 +1751,7 @@ export default function App() {
 
   function handleOpenAuth(mode: AuthMode) {
     setLibraryError(null);
+    setAuthRequiredMessage(null);
     setAccountOpen(false);
     setPasswordResetOpen(false);
     setAuthPage(mode);
@@ -1778,6 +1759,7 @@ export default function App() {
 
   function handleOpenAccount() {
     setLibraryError(null);
+    setAuthRequiredMessage(null);
     setAuthPage(null);
     setAccountOpen(true);
   }
@@ -1785,24 +1767,17 @@ export default function App() {
   function handleAccountDeleted() {
     setAuthUser(null);
     setAuthStatus('guest');
-    setWatchlistEntries(loadWatchlist());
-    setWatchedEntries(loadWatched());
-    setHistoryEntries(loadHistory());
+    setWatchlistEntries([]);
+    setWatchedEntries([]);
     setLibraryError(null);
+    setAuthRequiredMessage(null);
     setAccountOpen(false);
     setAuthPage(null);
   }
 
   async function handleAuthSubmit(values: RegistrationInput) {
     setLibraryError(null);
-
-    const guestData = {
-      watchlist: loadWatchlist(),
-      watched: loadWatched(),
-      history: loadHistory(),
-    };
-    const hasGuestData =
-      guestData.watchlist.length > 0 || guestData.watched.length > 0 || guestData.history.length > 0;
+    setAuthRequiredMessage(null);
 
     const user =
       authPage === 'signup'
@@ -1812,24 +1787,13 @@ export default function App() {
     setAuthUser(user);
     setAuthStatus('authenticated');
 
-    if (hasGuestData) {
-      try {
-        await importGuestLibrary(guestData);
-        clearGuestLibrary();
-      } catch {
-        // Keep the guest copy so it can be imported again after the next sign-in.
-      }
-    }
-
     try {
       const data = await fetchLibrary();
       setWatchlistEntries(data.watchlist);
       setWatchedEntries(data.watched);
-      setHistoryEntries(data.history);
     } catch (error: unknown) {
       setWatchlistEntries([]);
       setWatchedEntries([]);
-      setHistoryEntries([]);
       setLibraryError(errorMessage(error, 'Could not load your saved library'));
     }
 
@@ -1844,10 +1808,10 @@ export default function App() {
     }
     setAuthUser(null);
     setAuthStatus('guest');
-    setWatchlistEntries(loadWatchlist());
-    setWatchedEntries(loadWatched());
-    setHistoryEntries(loadHistory());
+    setWatchlistEntries([]);
+    setWatchedEntries([]);
     setLibraryError(null);
+    setAuthRequiredMessage(null);
     setAccountOpen(false);
     setAuthPage(null);
   }
@@ -2297,6 +2261,30 @@ export default function App() {
       )}
 
       <main className="mx-auto max-w-7xl px-4 pt-8 pb-28 sm:px-6 lg:pb-16">
+        {authRequiredMessage && (
+          <div
+            role="alert"
+            className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-accent/40 bg-accent/10 px-4 py-3 text-sm text-ink"
+          >
+            <p>{authRequiredMessage}</p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => handleOpenAuth('signin')}
+                className={SECONDARY_BUTTON}
+              >
+                Sign in
+              </button>
+              <button
+                type="button"
+                onClick={() => handleOpenAuth('signup')}
+                className={PRIMARY_BUTTON}
+              >
+                Sign up
+              </button>
+            </div>
+          </div>
+        )}
         {passwordResetOpen ? (
           <ResetPasswordPage
             token={passwordResetToken}
@@ -2545,7 +2533,11 @@ export default function App() {
                 <EmptyState
                   kind="watchlist"
                   title="Your Watchlist is empty"
-                  description="Add movies you want to watch so you can find them here later."
+                  description={
+                    authUser
+                      ? 'Add movies you want to watch so you can find them here later.'
+                      : 'Log in or register to add movies you want to watch.'
+                  }
                 />
               ) : (
                 <ul className={MOVIE_GRID}>
@@ -2586,7 +2578,11 @@ export default function App() {
                 <EmptyState
                   kind="watched"
                   title="No watched movies yet"
-                  description="Movies you mark as watched will appear here."
+                  description={
+                    authUser
+                      ? 'Movies you mark as watched will appear here.'
+                      : 'Log in or register to keep track of movies you have watched.'
+                  }
                 />
               ) : (
                 <ul className={MOVIE_GRID}>
@@ -2781,13 +2777,24 @@ export default function App() {
                               </button>
                             </>
                           ) : (
-                            <button
-                              type="button"
-                              onClick={() => handleAddToWatchlist(movieDetailsStatus.movie)}
-                              className={PRIMARY_BUTTON}
-                            >
-                              Add to Watchlist
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleAddToWatchlist(movieDetailsStatus.movie)}
+                                className={PRIMARY_BUTTON}
+                              >
+                                Add to Watchlist
+                              </button>
+                              {!authUser && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleMarkAsWatched(movieDetailsStatus.movie)}
+                                  className={SECONDARY_BUTTON}
+                                >
+                                  Mark as watched
+                                </button>
+                              )}
+                            </>
                           )}
                         </div>
 

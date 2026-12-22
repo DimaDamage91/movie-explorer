@@ -10,7 +10,7 @@ The MVP lets a person browse movies, search by title, view key details for a mov
 
 - **Movie fan** — a person who wants to find movies to watch and remember interesting ones.
 
-Guests can browse and use the Library without an account. Registered users get a personal, PostgreSQL-backed account; a signed-in browser is identified by an HttpOnly session cookie. See section 8.
+Guests can browse movies, search by title and view movie details. The Library (Watchlist, Watched list and viewing history) requires an account: registered users get a personal, PostgreSQL-backed library, and a signed-in browser is identified by an HttpOnly session cookie. See section 8.
 
 ## 3. User stories
 
@@ -129,7 +129,7 @@ Resolved decisions (see `docs/architecture.md`):
 
 - **Movie data source:** TMDB, called only by the backend. Ratings use TMDB's 0–10 scale, rounded to one decimal; missing or zero ratings show "Not rated". Image URLs come from TMDB.
 - **Default movie list:** TMDB popular movies. The list and search results are paginated by the backend.
-- **Watchlist and Watched storage:** browser `localStorage` snapshots for guests and PostgreSQL rows for registered users; each snapshot stores `movieId` plus enough movie data to render the lists, not IDs only.
+- **Watchlist and Watched storage:** PostgreSQL rows for registered users only; each row stores `movieId` plus enough movie data to render the lists, not IDs only. No movie library data is kept in browser `localStorage`.
 - **Watched date display:** locale-dependent `en-US` short format, for example `Dec 10, 2026`. The list keeps insertion order (most recently added last).
 
 Still open:
@@ -143,7 +143,7 @@ Still open:
 - The Sign Up form has exactly four fields: First Name, Last Name, Email, Password.
 - First Name and Last Name are stored in the user's PostgreSQL profile.
 - Email is unique; duplicate registration is rejected.
-- Passwords are hashed with bcrypt. Plain-text passwords and session tokens are never stored in browser `localStorage`.
+- Passwords are hashed with bcrypt. Plain-text passwords, session tokens and movie library data are never stored in browser `localStorage`.
 - Invalid input is rejected with a visible error on both the form and the API.
 
 ### Session and access
@@ -152,11 +152,12 @@ Still open:
 - Authentication uses a secure HttpOnly cookie. Private API endpoints require a valid server-side session and reject unauthenticated requests.
 - Each user can read and change only their own Watchlist, Watched list and viewing history.
 
-### Guest mode and import
+### Guest mode
 
-- A guest can use the Library without registering; guest data stays in the browser as before.
-- On successful registration or sign-in, the guest's existing Movies/viewing history, Watchlist and Watched list are imported into that account.
-- Import must not duplicate entries already present in the account and must not overwrite existing account data.
+- A guest can browse movies, search by title and view movie details without registering.
+- A guest cannot add or remove movies from the Watchlist or Watched list, and no guest viewing history is stored.
+- If a guest tries a Watchlist or Watched action, the app shows a message asking them to log in or register.
+- There is no guest library and no guest-library import on registration or sign-in. Signing in loads the existing account library; existing account data is never overwritten by browser data.
 - A movie remains in at most one of the account's two lists.
 
 ### Navigation

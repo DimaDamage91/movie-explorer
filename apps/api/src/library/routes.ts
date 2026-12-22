@@ -4,7 +4,7 @@ import type { AuthUser } from '../auth/types.ts';
 import { DatabaseNotConfiguredError } from '../db.ts';
 import { libraryService } from './service.ts';
 import { LibraryValidationError } from './types.ts';
-import { parseImportPayload, parseMediaType, parseMovie, parseMovieId } from './validation.ts';
+import { parseMediaType, parseMovie, parseMovieId } from './validation.ts';
 
 function authenticatedUser(response: Response): AuthUser {
   return response.locals.user as AuthUser;
@@ -85,16 +85,6 @@ export function registerLibraryRoutes(app: Express): void {
     try {
       const movie = requestMovie(request.body);
       response.status(201).json(await libraryService.addHistory(authenticatedUser(response).id, movie));
-    } catch (error) {
-      sendLibraryError(response, error);
-    }
-  });
-
-  router.post('/import', async (request, response) => {
-    try {
-      const data = parseImportPayload(request.body);
-      await libraryService.import(authenticatedUser(response).id, data);
-      response.json({ imported: true });
     } catch (error) {
       sendLibraryError(response, error);
     }

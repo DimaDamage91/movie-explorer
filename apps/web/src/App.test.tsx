@@ -1,9 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App.tsx';
-import { HISTORY_STORAGE_KEY } from './history.ts';
-import { WATCHLIST_STORAGE_KEY } from './watchlist.ts';
-import { WATCHED_STORAGE_KEY } from './watched.ts';
+import type { AuthUser } from './auth.ts';
+import type { LibraryData, WatchlistEntry, WatchedEntry } from './library.ts';
 
 const movies = [
   {
@@ -38,6 +37,40 @@ const defaultCountries = [
 ];
 
 const defaultYears = [2024, 2022, 2008, 1999];
+
+const signedInUser: AuthUser = {
+  id: 1,
+  firstName: 'Ada',
+  lastName: 'Lovelace',
+  email: 'ada@example.com',
+  avatarDataUrl: null,
+};
+
+function emptyLibrary(): LibraryData {
+  return { watchlist: [], watched: [], history: [] };
+}
+
+function watchlistEntry(
+  movie: MockMovie,
+  addedAt = '2026-01-01T00:00:00.000Z',
+): WatchlistEntry {
+  return { movieId: movie.id, addedAt, movie: movie as unknown as WatchlistEntry['movie'] };
+}
+
+function watchedEntry(
+  movie: MockMovie,
+  watchedAt = '2026-01-02T00:00:00.000Z',
+): WatchedEntry {
+  return { movieId: movie.id, watchedAt, movie: movie as unknown as WatchedEntry['movie'] };
+}
+
+function sameMovie(
+  mediaType: string | undefined,
+  movieId: number,
+  movie: { id: number; mediaType?: string },
+): boolean {
+  return (mediaType ?? 'movie') === (movie.mediaType ?? 'movie') && movie.id === movieId;
+}
 
 type MockMovie = Record<string, unknown> & { id: number; title: string };
 type FetchMock = ReturnType<typeof vi.fn>;
@@ -107,19 +140,75 @@ function installFetchMock(options: {
   countries?: Array<{ code: string; name: string }>;
   movieDetails?: Record<number, unknown>;
   tvDetails?: Record<number, unknown>;
+  authUser?: AuthUser | null;
+  library?: LibraryData;
   onMovies?: (params: URLSearchParams, call: number) => Response | Promise<Response> | null | undefined;
   onFetch?: (url: URL, call: number) => Response | Promise<Response> | null | undefined;
 } = {}): FetchMock {
   let moviesCalls = 0;
-  const fetchMock = vi.fn((input: RequestInfo | URL) => {
+  const library = options.library ?? emptyLibrary();
+  const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     const url = parseUrl(input);
     const call = fetchMock.mock.calls.length;
+    const method = (init?.method ?? 'GET').toUpperCase();
 
     const custom = options.onFetch?.(url, call);
     if (custom) return Promise.resolve(custom);
 
     if (url.pathname === '/api/auth/me') {
-      return Promise.resolve(jsonResponse({ error: 'Authentication required' }, 401));
+      return Promise.resolve(
+        options.authUser
+          ? jsonResponse({ user: options.authUser })
+          : jsonResponse({ error: 'Authentication required' }, 401),
+      );
+    }
+    if (url.pathname === '/api/library') {
+      return Promise.resolve(jsonResponse(library));
+    }
+    if (url.pathname === '/api/library/watchlist' && method === 'POST') {
+      const body = JSON.parse(String(init?.body ?? '{}')) as { movie: MockMovie };
+      const entry = watchlistEntry(body.movie, new Date().toISOString());
+      library.watchlist = [
+        ...library.watchlist.filter(
+          (item) => !sameMovie(entry.movie.mediaType, entry.movieId, item.movie),
+        ),
+        entry,
+      ];
+      library.watched = library.watched.filter(
+        (item) => !sameMovie(entry.movie.mediaType, entry.movieId, item.movie),
+      );
+      return Promise.resolve(jsonResponse(entry, 201));
+    }
+    if (url.pathname.startsWith('/api/library/watchlist/') && method === 'DELETE') {
+      const parts = url.pathname.split('/');
+      library.watchlist = library.watchlist.filter(
+        (item) => !sameMovie(String(parts[4] ?? 'movie'), Number(parts[5]), item.movie),
+      );
+      return Promise.resolve(new Response(null, { status: 204 }));
+    }
+    if (url.pathname === '/api/library/watched' && method === 'POST') {
+      const body = JSON.parse(String(init?.body ?? '{}')) as { movie: MockMovie };
+      const entry = watchedEntry(body.movie, new Date().toISOString());
+      library.watchlist = library.watchlist.filter(
+        (item) => !sameMovie(entry.movie.mediaType, entry.movieId, item.movie),
+      );
+      library.watched = [
+        ...library.watched.filter(
+          (item) => !sameMovie(entry.movie.mediaType, entry.movieId, item.movie),
+        ),
+        entry,
+      ];
+      return Promise.resolve(jsonResponse(entry, 201));
+    }
+    if (url.pathname.startsWith('/api/library/watched/') && method === 'DELETE') {
+      const parts = url.pathname.split('/');
+      library.watched = library.watched.filter(
+        (item) => !sameMovie(String(parts[4] ?? 'movie'), Number(parts[5]), item.movie),
+      );
+      return Promise.resolve(new Response(null, { status: 204 }));
+    }
+    if (url.pathname === '/api/library/history' && method === 'POST') {
+      return Promise.resolve(jsonResponse({ viewedAt: new Date().toISOString() }, 201));
     }
     if (url.pathname === '/api/movies/genres') {
       const category = url.searchParams.get('category');
@@ -175,6 +264,10 @@ function installFetchMock(options: {
 function openFilters() {
   const buttons = screen.getAllByRole('button', { name: 'Filters' });
   fireEvent.click(buttons[0]);
+}
+
+async function waitForSignedIn() {
+  expect(await screen.findByText('Hi, Ada')).toBeInTheDocument();
 }
 
 function searchInput() {
@@ -623,16 +716,18 @@ describe('App movie metadata', () => {
     expect(background.getAttribute('src')).toContain('mute=1');
   });
 
-  it('loads metadata for Watchlist snapshots saved before genres and runtime existed', async () => {
-    window.localStorage.setItem(
-      'movie-explorer.watchlist',
-      JSON.stringify([
-        { movieId: 1, addedAt: '2026-12-09T12:00:00.000Z', movie: movies[0] },
-        { movieId: 2, addedAt: '2026-12-09T12:01:00.000Z', movie: movies[1] },
-      ]),
-    );
+  it('loads metadata for Watchlist entries saved before genres and runtime existed', async () => {
+    const library = {
+      ...emptyLibrary(),
+      watchlist: [
+        watchlistEntry(movies[0], '2026-12-09T12:00:00.000Z'),
+        watchlistEntry(movies[1], '2026-12-09T12:01:00.000Z'),
+      ],
+    };
     const fetchMock = installFetchMock({
       movies: movies as MockMovie[],
+      authUser: signedInUser,
+      library,
       movieDetails: {
         1: { ...movies[0], genres: ['Action', 'Science Fiction'], runtime: 136 },
         2: { ...movies[1], genres: ['Drama'], runtime: 90 },
@@ -640,6 +735,7 @@ describe('App movie metadata', () => {
     });
 
     render(<App />);
+    await waitForSignedIn();
     await screen.findByRole('heading', { name: 'The Matrix' });
     fireEvent.click(screen.getByRole('button', { name: 'Watchlist (2)' }));
 
@@ -647,7 +743,8 @@ describe('App movie metadata', () => {
     expect(screen.getByText('2h 16m')).toBeInTheDocument();
     expect(await screen.findByText('Drama')).toBeInTheDocument();
     expect(screen.getByText('1h 30m')).toBeInTheDocument();
-    expect(window.localStorage.getItem('movie-explorer.watchlist')).toContain('"runtime":136');
+    // The stored account data is left exactly as it was.
+    expect(library.watchlist[0].movie.runtime).toBeUndefined();
     // Movie 1 is the featured movie: one request for the Discover banner's
     // trailer plus one for the metadata backfill. It is not looked up twice.
     expect(
@@ -658,36 +755,38 @@ describe('App movie metadata', () => {
     ).toHaveLength(1);
   });
 
-  it('loads metadata for Watched snapshots saved before genres and runtime existed', async () => {
-    window.localStorage.setItem(
-      'movie-explorer.watched',
-      JSON.stringify([{ movieId: 1, watchedAt: '2026-12-10T12:00:00.000Z', movie: movies[0] }]),
-    );
+  it('loads metadata for Watched entries saved before genres and runtime existed', async () => {
+    const library = {
+      ...emptyLibrary(),
+      watched: [watchedEntry(movies[0], '2026-12-10T12:00:00.000Z')],
+    };
     installFetchMock({
       movies: movies as MockMovie[],
+      authUser: signedInUser,
+      library,
       movieDetails: { 1: { ...movies[0], genres: ['Action', 'Science Fiction'], runtime: 136 } },
     });
 
     render(<App />);
+    await waitForSignedIn();
     await screen.findByRole('heading', { name: 'The Matrix' });
     fireEvent.click(screen.getByRole('button', { name: 'Watched (1)' }));
 
     expect(await screen.findByText('Action · Science Fiction')).toBeInTheDocument();
     expect(screen.getByText('2h 16m')).toBeInTheDocument();
-    expect(window.localStorage.getItem('movie-explorer.watched')).toContain('"runtime":136');
+    expect(library.watched[0].movie.runtime).toBeUndefined();
   });
 
-  it('keeps Watchlist snapshots usable when metadata cannot be loaded', async () => {
-    window.localStorage.setItem(
-      'movie-explorer.watchlist',
-      JSON.stringify([{ movieId: 1, addedAt: '2026-12-09T12:00:00.000Z', movie: movies[0] }]),
-    );
+  it('keeps Watchlist entries usable when metadata cannot be loaded', async () => {
     installFetchMock({
       movies: movies as MockMovie[],
+      authUser: signedInUser,
+      library: { ...emptyLibrary(), watchlist: [watchlistEntry(movies[0])] },
       onFetch: (url) => (url.pathname === '/api/movies/1' ? jsonResponse({ error: 'Failed' }, 500) : null),
     });
 
     render(<App />);
+    await waitForSignedIn();
     await screen.findByRole('heading', { name: 'The Matrix' });
     fireEvent.click(screen.getByRole('button', { name: 'Watchlist (1)' }));
 
@@ -737,16 +836,19 @@ describe('App movie pagination', () => {
 
 describe('App Watchlist', () => {
   it('adds and removes a movie from the Watchlist and shows indicator', async () => {
-    installFetchMock({ movies: movies as MockMovie[] });
+    const library = emptyLibrary();
+    installFetchMock({ movies: movies as MockMovie[], authUser: signedInUser, library });
 
     render(<App />);
+    await waitForSignedIn();
 
     await screen.findByRole('heading', { name: 'The Matrix' });
 
     fireEvent.click(screen.getByRole('button', { name: 'Add The Matrix to Watchlist' }));
 
-    expect(screen.getByRole('button', { name: 'Remove The Matrix from Watchlist' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Remove The Matrix from Watchlist' })).toBeInTheDocument();
     expect(screen.getAllByText('In Watchlist').length).toBeGreaterThan(0);
+    expect(library.watchlist).toHaveLength(1);
 
     fireEvent.click(screen.getByRole('button', { name: 'Watchlist (1)' }));
     expect(screen.getByRole('heading', { name: 'Watchlist' })).toBeInTheDocument();
@@ -756,47 +858,51 @@ describe('App Watchlist', () => {
 
     expect(await screen.findByText('Your Watchlist is empty')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'The Matrix' })).not.toBeInTheDocument();
+    expect(library.watchlist).toEqual([]);
   });
 
-  it('persists Watchlist after reload', async () => {
-    installFetchMock({ movies: movies as MockMovie[] });
+  it('persists Watchlist after reload from the account library', async () => {
+    const library = emptyLibrary();
+    installFetchMock({ movies: movies as MockMovie[], authUser: signedInUser, library });
 
     const firstRender = render(<App />);
+    await waitForSignedIn();
     await screen.findByRole('heading', { name: 'The Matrix' });
     fireEvent.click(screen.getByRole('button', { name: 'Add The Matrix to Watchlist' }));
-    expect(window.localStorage.getItem('movie-explorer.watchlist')).toContain('The Matrix');
+    expect(await screen.findByRole('button', { name: 'Remove The Matrix from Watchlist' })).toBeInTheDocument();
+    expect(library.watchlist).toHaveLength(1);
     firstRender.unmount();
 
-    installFetchMock({ movies: movies as MockMovie[] });
+    installFetchMock({ movies: movies as MockMovie[], authUser: signedInUser, library });
     render(<App />);
 
+    await waitForSignedIn();
     await screen.findByRole('heading', { name: 'The Matrix' });
     expect(screen.getByRole('button', { name: 'Remove The Matrix from Watchlist' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Watchlist (1)' }));
     expect(screen.getByRole('heading', { name: 'The Matrix' })).toBeInTheDocument();
   });
 
-  it('keeps Watchlist snapshots saved before backdrop and genres existed', async () => {
-    window.localStorage.setItem(
-      'movie-explorer.watchlist',
-      JSON.stringify([
-        {
-          movieId: 1,
-          addedAt: '2026-12-09T12:00:00.000Z',
-          movie: {
-            id: 1,
-            title: 'The Matrix',
-            releaseYear: 1999,
-            posterUrl: 'https://example.com/matrix.jpg',
-            overview: 'A hacker discovers reality is a simulation.',
-            rating: 8.7,
-          },
-        },
-      ]),
-    );
-    installFetchMock({ movies: movies as MockMovie[] });
+  it('keeps Watchlist entries saved before backdrop and genres existed', async () => {
+    const oldMovie = {
+      id: 1,
+      title: 'The Matrix',
+      releaseYear: 1999,
+      posterUrl: 'https://example.com/matrix.jpg',
+      overview: 'A hacker discovers reality is a simulation.',
+      rating: 8.7,
+    };
+    installFetchMock({
+      movies: movies as MockMovie[],
+      authUser: signedInUser,
+      library: {
+        ...emptyLibrary(),
+        watchlist: [watchlistEntry(oldMovie, '2026-12-09T12:00:00.000Z')],
+      },
+    });
 
     render(<App />);
+    await waitForSignedIn();
     await screen.findByRole('heading', { name: 'The Matrix' });
 
     fireEvent.click(screen.getByRole('button', { name: 'Watchlist (1)' }));
@@ -805,40 +911,23 @@ describe('App Watchlist', () => {
   });
 
   it('shows rich movie info on Watchlist cards and handles missing optional fields', async () => {
-    window.localStorage.setItem(
-      'movie-explorer.watchlist',
-      JSON.stringify([
-        {
-          movieId: 1,
-          addedAt: '2026-12-09T12:00:00.000Z',
-          movie: {
-            id: 1,
-            title: 'The Matrix',
-            releaseYear: 1999,
-            posterUrl: 'https://example.com/matrix.jpg',
-            overview: 'A hacker discovers reality is a simulation.',
-            rating: 8.7,
-            genres: ['Action', 'Science Fiction'],
-            runtime: 136,
-          },
-        },
-        {
-          movieId: 2,
-          addedAt: '2026-12-09T12:01:00.000Z',
-          movie: {
-            id: 2,
-            title: 'Mystery Movie',
-            releaseYear: null,
-            posterUrl: null,
-            overview: '',
-            rating: null,
-          },
-        },
-      ]),
-    );
-    installFetchMock({ movies: movies as MockMovie[] });
+    installFetchMock({
+      movies: movies as MockMovie[],
+      authUser: signedInUser,
+      library: {
+        ...emptyLibrary(),
+        watchlist: [
+          watchlistEntry(
+            { ...movies[0], genres: ['Action', 'Science Fiction'], runtime: 136 },
+            '2026-12-09T12:00:00.000Z',
+          ),
+          watchlistEntry({ ...movies[1], overview: '' }, '2026-12-09T12:01:00.000Z'),
+        ],
+      },
+    });
 
     render(<App />);
+    await waitForSignedIn();
     await screen.findByRole('heading', { name: 'The Matrix' });
     fireEvent.click(screen.getByRole('button', { name: 'Watchlist (2)' }));
 
@@ -853,31 +942,80 @@ describe('App Watchlist', () => {
   });
 
   it('adds and removes from movie details view', async () => {
-    installFetchMock({ movies: movies as MockMovie[], movieDetails: { 1: movies[0] } });
+    const library = emptyLibrary();
+    installFetchMock({
+      movies: movies as MockMovie[],
+      movieDetails: { 1: movies[0] },
+      authUser: signedInUser,
+      library,
+    });
 
     render(<App />);
+    await waitForSignedIn();
 
     fireEvent.click(await screen.findByRole('button', { name: 'View details for The Matrix' }));
     expect(await screen.findByRole('heading', { name: 'The Matrix', level: 2 })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Add to Watchlist' }));
-    expect(screen.getByText('In Watchlist')).toBeInTheDocument();
+    expect(await screen.findByText('In Watchlist')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Remove from Watchlist' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove from Watchlist' }));
-    expect(screen.getByRole('button', { name: 'Add to Watchlist' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Add to Watchlist' })).toBeInTheDocument();
+    expect(library.watchlist).toEqual([]);
+  });
+
+  it('asks a guest to log in or register before saving a movie', async () => {
+    const fetchMock = installFetchMock({ movies: movies as MockMovie[] });
+
+    render(<App />);
+    await screen.findByRole('heading', { name: 'The Matrix' });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add The Matrix to Watchlist' }));
+
+    const message = await screen.findByRole('alert');
+    expect(message).toHaveTextContent('Log in or register to add movies to your Watchlist.');
+    expect(within(message).getByRole('button', { name: 'Sign in' })).toBeInTheDocument();
+    expect(within(message).getByRole('button', { name: 'Sign up' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add The Matrix to Watchlist' })).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some(
+        ([input]) => parseUrl(input as RequestInfo | URL).pathname === '/api/library/watchlist',
+      ),
+    ).toBe(false);
+  });
+
+  it('asks a guest to log in or register before marking a movie as watched', async () => {
+    const fetchMock = installFetchMock({ movies: movies as MockMovie[], movieDetails: { 1: movies[0] } });
+
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'View details for The Matrix' }));
+    expect(await screen.findByRole('heading', { name: 'The Matrix', level: 2 })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mark as watched' }));
+
+    const message = await screen.findByRole('alert');
+    expect(message).toHaveTextContent('Log in or register to mark movies as watched.');
+    expect(within(message).getByRole('button', { name: 'Sign up' })).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some(
+        ([input]) => parseUrl(input as RequestInfo | URL).pathname === '/api/library/watched',
+      ),
+    ).toBe(false);
   });
 });
 
 describe('App Watched', () => {
   it('marks a Watchlist movie as watched, moves it to Watched, and saves date', async () => {
-    installFetchMock({ movies: movies as MockMovie[] });
+    const library = emptyLibrary();
+    installFetchMock({ movies: movies as MockMovie[], authUser: signedInUser, library });
 
     render(<App />);
+    await waitForSignedIn();
 
     await screen.findByRole('heading', { name: 'The Matrix' });
     fireEvent.click(screen.getByRole('button', { name: 'Add The Matrix to Watchlist' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Watchlist (1)' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Watchlist (1)' }));
 
     fireEvent.click(screen.getByRole('button', { name: 'Mark The Matrix as watched' }));
 
@@ -889,26 +1027,21 @@ describe('App Watched', () => {
     expect(screen.getByText(/Watched on /)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add The Matrix to Watchlist' })).not.toBeInTheDocument();
 
-    const stored = window.localStorage.getItem('movie-explorer.watched');
-    expect(stored).toContain('"movieId":1');
-    expect(stored).toContain('"watchedAt"');
-    expect(window.localStorage.getItem('movie-explorer.watchlist')).not.toContain('"movieId":1');
+    expect(library.watchlist).toEqual([]);
+    expect(library.watched).toHaveLength(1);
+    expect(library.watched[0].movieId).toBe(movies[0].id);
+    expect(library.watched[0].watchedAt).toEqual(expect.any(String));
   });
 
   it('removes a movie from Watched and shows empty state', async () => {
-    window.localStorage.setItem(
-      'movie-explorer.watched',
-      JSON.stringify([
-        {
-          movieId: 1,
-          watchedAt: '2026-12-10T12:00:00.000Z',
-          movie: movies[0],
-        },
-      ]),
-    );
-    installFetchMock({ movies: movies as MockMovie[] });
+    const library = {
+      ...emptyLibrary(),
+      watched: [watchedEntry(movies[0], '2026-12-10T12:00:00.000Z')],
+    };
+    installFetchMock({ movies: movies as MockMovie[], authUser: signedInUser, library });
 
     render(<App />);
+    await waitForSignedIn();
     await screen.findByRole('heading', { name: 'The Matrix' });
 
     fireEvent.click(screen.getByRole('button', { name: 'Watched (1)' }));
@@ -918,27 +1051,31 @@ describe('App Watched', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove The Matrix from Watched' }));
 
     expect(await screen.findByText('No watched movies yet')).toBeInTheDocument();
+    expect(library.watched).toEqual([]);
   });
 
   it('shows rich movie info on Watched cards', async () => {
-    window.localStorage.setItem(
-      'movie-explorer.watched',
-      JSON.stringify([
-        {
-          movieId: 1,
-          watchedAt: '2026-12-10T12:00:00.000Z',
-          movie: {
-            ...movies[0],
-            genres: ['Action', 'Science Fiction'],
-            runtime: 136,
-            backdropUrl: 'https://example.com/matrix-backdrop.jpg',
-          },
-        },
-      ]),
-    );
-    installFetchMock({ movies: movies as MockMovie[] });
+    installFetchMock({
+      movies: movies as MockMovie[],
+      authUser: signedInUser,
+      library: {
+        ...emptyLibrary(),
+        watched: [
+          watchedEntry(
+            {
+              ...movies[0],
+              genres: ['Action', 'Science Fiction'],
+              runtime: 136,
+              backdropUrl: 'https://example.com/matrix-backdrop.jpg',
+            },
+            '2026-12-10T12:00:00.000Z',
+          ),
+        ],
+      },
+    });
 
     render(<App />);
+    await waitForSignedIn();
     await screen.findByRole('heading', { name: 'The Matrix' });
     fireEvent.click(screen.getByRole('button', { name: 'Watched (1)' }));
 
@@ -950,20 +1087,24 @@ describe('App Watched', () => {
   });
 
   it('persists Watched list after reload and prevents duplicates across lists', async () => {
-    window.localStorage.setItem(
-      'movie-explorer.watchlist',
-      JSON.stringify([{ movieId: 1, addedAt: '2026-12-09T12:00:00.000Z', movie: movies[0] }]),
-    );
-    installFetchMock({ movies: movies as MockMovie[] });
+    const library = {
+      ...emptyLibrary(),
+      watchlist: [watchlistEntry(movies[0], '2026-12-09T12:00:00.000Z')],
+    };
+    installFetchMock({ movies: movies as MockMovie[], authUser: signedInUser, library });
 
     const first = render(<App />);
+    await waitForSignedIn();
     await screen.findByRole('heading', { name: 'The Matrix' });
     fireEvent.click(screen.getByRole('button', { name: 'Watchlist (1)' }));
     fireEvent.click(screen.getByRole('button', { name: 'Mark The Matrix as watched' }));
+    expect(await screen.findByText('Your Watchlist is empty')).toBeInTheDocument();
+    expect(library.watched).toHaveLength(1);
     first.unmount();
 
-    installFetchMock({ movies: movies as MockMovie[] });
+    installFetchMock({ movies: movies as MockMovie[], authUser: signedInUser, library });
     render(<App />);
+    await waitForSignedIn();
     await screen.findByRole('heading', { name: 'The Matrix' });
 
     fireEvent.click(screen.getByRole('button', { name: 'Watched (1)' }));
@@ -976,16 +1117,14 @@ describe('App Watched', () => {
   });
 
   it('shows the Watched badge only once on a watched movie card', async () => {
-    window.localStorage.setItem(
-      'movie-explorer.watched',
-      JSON.stringify([
-        { movieId: 1, watchedAt: '2026-12-10T12:00:00.000Z', movie: movies[0] },
-      ]),
-    );
-    installFetchMock({ movies: movies as MockMovie[] });
+    installFetchMock({
+      movies: movies as MockMovie[],
+      authUser: signedInUser,
+      library: { ...emptyLibrary(), watched: [watchedEntry(movies[0], '2026-12-10T12:00:00.000Z')] },
+    });
 
     render(<App />);
-
+    await waitForSignedIn();
     await screen.findByRole('heading', { name: 'The Matrix' });
 
     // The card badge is the only "Watched" indicator; the bottom footer is gone.
@@ -1638,50 +1777,6 @@ describe('App sections and mobile layout', () => {
 });
 
 describe('account authentication', () => {
-  const authUser = {
-    id: 1,
-    firstName: 'Ada',
-    lastName: 'Lovelace',
-    email: 'ada@example.com',
-  };
-
-  function emptyLibrary() {
-    return { watchlist: [], watched: [], history: [] };
-  }
-
-  function seedGuestLibrary() {
-    window.localStorage.setItem(
-      WATCHLIST_STORAGE_KEY,
-      JSON.stringify([
-        {
-          movieId: movies[0].id,
-          addedAt: '2026-01-01T00:00:00.000Z',
-          movie: movies[0],
-        },
-      ]),
-    );
-    window.localStorage.setItem(
-      WATCHED_STORAGE_KEY,
-      JSON.stringify([
-        {
-          movieId: movies[1].id,
-          watchedAt: '2026-01-02T00:00:00.000Z',
-          movie: movies[1],
-        },
-      ]),
-    );
-    window.localStorage.setItem(
-      HISTORY_STORAGE_KEY,
-      JSON.stringify([
-        {
-          movieId: movies[0].id,
-          viewedAt: '2026-01-03T00:00:00.000Z',
-          movie: movies[0],
-        },
-      ]),
-    );
-  }
-
   function requestBody(fetchMock: FetchMock, pathname: string): Record<string, unknown> {
     const call = fetchMock.mock.calls.find(
       (args) => parseUrl(args[0] as RequestInfo | URL).pathname === pathname,
@@ -1690,22 +1785,13 @@ describe('account authentication', () => {
     return JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
   }
 
-  it('registers with all four fields, imports the guest library and signs in', async () => {
-    seedGuestLibrary();
+  it('registers with all four fields and loads the account library without importing anything', async () => {
     const fetchMock = installFetchMock({
       movies: movies as MockMovie[],
-      onFetch: (url) => {
-        if (url.pathname === '/api/auth/register') {
-          return jsonResponse({ user: authUser }, 201);
-        }
-        if (url.pathname === '/api/library/import') {
-          return jsonResponse({ imported: true });
-        }
-        if (url.pathname === '/api/library') {
-          return jsonResponse(emptyLibrary());
-        }
-        return undefined;
-      },
+      onFetch: (url) =>
+        url.pathname === '/api/auth/register'
+          ? jsonResponse({ user: signedInUser }, 201)
+          : undefined,
     });
 
     render(<App />);
@@ -1714,12 +1800,14 @@ describe('account authentication', () => {
     expect(screen.getByLabelText('First Name')).toBeInTheDocument();
     expect(screen.getByLabelText('Last Name')).toBeInTheDocument();
     expect(screen.getByLabelText('Email')).toBeInTheDocument();
-    expect(screen.getByLabelText('Password')).toBeInTheDocument();
+    expect(screen.getByLabelText('Password', { selector: 'input' })).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('First Name'), { target: { value: 'Ada' } });
     fireEvent.change(screen.getByLabelText('Last Name'), { target: { value: 'Lovelace' } });
     fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'ada@example.com' } });
-    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'long-enough' } });
+    fireEvent.change(screen.getByLabelText('Password', { selector: 'input' }), {
+      target: { value: 'long-enough' },
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
 
     expect(await screen.findByText('Hi, Ada')).toBeInTheDocument();
@@ -1729,58 +1817,70 @@ describe('account authentication', () => {
       email: 'ada@example.com',
       password: 'long-enough',
     });
-
-    const imported = requestBody(fetchMock, '/api/library/import');
-    expect(imported.watchlist).toEqual([
-      expect.objectContaining({ movieId: movies[0].id, movie: movies[0] }),
-    ]);
-    expect(imported.watched).toEqual([
-      expect.objectContaining({ movieId: movies[1].id, movie: movies[1] }),
-    ]);
-    expect(imported.history).toEqual([
-      expect.objectContaining({ movieId: movies[0].id, movie: movies[0] }),
-    ]);
-    expect(window.localStorage.getItem(WATCHLIST_STORAGE_KEY)).toBeNull();
-    expect(window.localStorage.getItem(WATCHED_STORAGE_KEY)).toBeNull();
-    expect(window.localStorage.getItem(HISTORY_STORAGE_KEY)).toBeNull();
+    expect(
+      fetchMock.mock.calls.some(
+        ([input]) => parseUrl(input as RequestInfo | URL).pathname === '/api/library/import',
+      ),
+    ).toBe(false);
+    expect(
+      fetchMock.mock.calls.some(
+        ([input]) => parseUrl(input as RequestInfo | URL).pathname === '/api/library',
+      ),
+    ).toBe(true);
   });
 
-  it('restores a session from the cookie and clears it on logout', async () => {
+  it('restores a session from the cookie and clears the view on logout without changing account data', async () => {
+    const library = {
+      ...emptyLibrary(),
+      watchlist: [watchlistEntry(movies[0], '2026-01-01T00:00:00.000Z')],
+    };
     installFetchMock({
       movies: movies as MockMovie[],
-      onFetch: (url) => {
-        if (url.pathname === '/api/auth/me') {
-          return jsonResponse({ user: authUser });
-        }
-        if (url.pathname === '/api/library') {
-          return jsonResponse({
-            watchlist: [
-              {
-                movieId: movies[0].id,
-                addedAt: '2026-01-01T00:00:00.000Z',
-                movie: movies[0],
-              },
-            ],
-            watched: [],
-            history: [],
-          });
-        }
-        if (url.pathname === '/api/auth/logout') {
-          return new Response(null, { status: 204 });
-        }
-        return undefined;
-      },
+      authUser: signedInUser,
+      library,
+      onFetch: (url) =>
+        url.pathname === '/api/auth/logout' ? new Response(null, { status: 204 }) : undefined,
     });
 
     render(<App />);
 
     expect(await screen.findByText('Hi, Ada')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Log out' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Watchlist (1)' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Log out' }));
 
     expect(await screen.findByRole('button', { name: 'Sign in' })).toBeInTheDocument();
     expect(screen.queryByText('Hi, Ada')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Watchlist (0)' })).toBeInTheDocument();
+    expect(library.watchlist).toHaveLength(1);
+  });
+
+  it('does not import browser-local library data on sign-in', async () => {
+    window.localStorage.setItem(
+      'movie-explorer.watchlist',
+      JSON.stringify([watchlistEntry(movies[0])]),
+    );
+    const fetchMock = installFetchMock({
+      movies: movies as MockMovie[],
+      onFetch: (url) =>
+        url.pathname === '/api/auth/login' ? jsonResponse({ user: signedInUser }) : undefined,
+    });
+
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in' }));
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'ada@example.com' } });
+    fireEvent.change(screen.getByLabelText('Password', { selector: 'input' }), {
+      target: { value: 'long-enough' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    expect(await screen.findByText('Hi, Ada')).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some(
+        ([input]) => parseUrl(input as RequestInfo | URL).pathname === '/api/library/import',
+      ),
+    ).toBe(false);
+    expect(screen.getByRole('button', { name: 'Watchlist (0)' })).toBeInTheDocument();
   });
 
   it('shows a validation error from the API on the sign-in form', async () => {
@@ -1798,7 +1898,9 @@ describe('account authentication', () => {
     fireEvent.change(screen.getByLabelText('Email'), {
       target: { value: 'ada@example.com' },
     });
-    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'wrong-password' } });
+    fireEvent.change(screen.getByLabelText('Password', { selector: 'input' }), {
+      target: { value: 'wrong-password' },
+    });
     fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(

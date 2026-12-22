@@ -36,8 +36,4 @@ export const libraryService = {
     };
     return createLibraryStore().addHistory(userId, entry);
   },
-
-  import(userId: number, data: LibraryData): Promise<void> {
-    return createLibraryStore().import(userId, data);
-  },
 };

@@ -1,7 +1,22 @@
 import type { MediaType, Movie } from './api.ts';
-import type { HistoryEntry } from './history.ts';
-import type { WatchlistEntry } from './watchlist.ts';
-import type { WatchedEntry } from './watched.ts';
+
+export interface WatchlistEntry {
+  movieId: number;
+  addedAt: string;
+  movie: Movie;
+}
+
+export interface WatchedEntry {
+  movieId: number;
+  watchedAt: string;
+  movie: Movie;
+}
+
+export interface HistoryEntry {
+  movieId: number;
+  viewedAt: string;
+  movie: Movie;
+}
 
 export interface LibraryData {
   watchlist: WatchlistEntry[];
@@ -88,12 +103,4 @@ export async function recordLibraryHistory(movie: Movie): Promise<void> {
     body: JSON.stringify({ movie }),
   });
   if (!response.ok) throw await readError(response, 'Could not save your viewing history');
-}
-
-export async function importGuestLibrary(data: LibraryData): Promise<void> {
-  const response = await request('/api/library/import', {
-    method: 'POST',
-    body: JSON.stringify(data),
-  });
-  if (!response.ok) throw await readError(response, 'Could not import your library');
 }

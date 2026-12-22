@@ -33,10 +33,6 @@ function movieFrom(row: EntryRow | HistoryRow) {
   return row.movie as WatchlistEntry['movie'];
 }
 
-function entryKey(mediaType: MediaType, movieId: number): string {
-  return `${mediaType}:${movieId}`;
-}
-
 export class PostgresLibraryStore implements LibraryStore {
   async list(userId: number): Promise<LibraryData> {
     const entries = await query<EntryRow>(
@@ -128,44 +124,5 @@ export class PostgresLibraryStore implements LibraryStore {
       [userId, entry.movie.mediaType ?? 'movie', entry.movieId, entry.movie, entry.viewedAt],
     );
     return entry;
-  }
-
-  async import(userId: number, data: LibraryData): Promise<void> {
-    const watchlist = new Map<string, WatchlistEntry>();
-    for (const entry of data.watchlist) {
-      watchlist.set(entryKey(entry.movie.mediaType ?? 'movie', entry.movieId), entry);
-    }
-    const watched = new Map<string, WatchedEntry>();
-    for (const entry of data.watched) {
-      watched.set(entryKey(entry.movie.mediaType ?? 'movie', entry.movieId), entry);
-    }
-    const history = new Map<string, HistoryEntry>();
-    for (const entry of data.history) {
-      history.set(
-        `${entryKey(entry.movie.mediaType ?? 'movie', entry.movieId)}:${entry.viewedAt}`,
-        entry,
-      );
-    }
-
-    for (const entry of watchlist.values()) {
-      await query(
-        `INSERT INTO library_entries (user_id, media_type, movie_id, state, movie, added_at)
-         VALUES ($1, $2, $3, 'watchlist', $4, $5)
-         ON CONFLICT (user_id, media_type, movie_id) DO NOTHING`,
-        [userId, entry.movie.mediaType ?? 'movie', entry.movieId, entry.movie, entry.addedAt],
-      );
-    }
-    for (const entry of watched.values()) {
-      await query(
-        `INSERT INTO library_entries
-           (user_id, media_type, movie_id, state, movie, added_at, watched_at)
-         VALUES ($1, $2, $3, 'watched', $4, $5, $5)
-         ON CONFLICT (user_id, media_type, movie_id) DO NOTHING`,
-        [userId, entry.movie.mediaType ?? 'movie', entry.movieId, entry.movie, entry.watchedAt],
-      );
-    }
-    for (const entry of history.values()) {
-      await this.addHistory(userId, entry);
-    }
   }
 }

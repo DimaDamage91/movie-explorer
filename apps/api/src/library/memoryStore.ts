@@ -70,16 +70,4 @@ export class MemoryLibraryStore implements LibraryStore {
     if (!this.history.has(key)) this.history.set(key, entry);
     return entry;
   }
-
-  async import(userId: number, data: LibraryData): Promise<void> {
-    for (const entry of data.watchlist) {
-      const key = entryKey(userId, entry.movie.mediaType ?? 'movie', entry.movieId);
-      if (!this.entries.has(key)) this.entries.set(key, entry);
-    }
-    for (const entry of data.watched) {
-      const key = entryKey(userId, entry.movie.mediaType ?? 'movie', entry.movieId);
-      if (!this.entries.has(key)) this.entries.set(key, entry);
-    }
-    for (const entry of data.history) await this.addHistory(userId, entry);
-  }
 }

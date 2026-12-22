@@ -1,11 +1,5 @@
 import type { MediaType, Movie, MovieVideo } from '../movies/types.ts';
 import { LibraryValidationError } from './types.ts';
-import type {
-  HistoryEntry,
-  LibraryData,
-  WatchlistEntry,
-  WatchedEntry,
-} from './types.ts';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -84,13 +78,6 @@ export function parseMovieId(value: unknown): number {
   return id;
 }
 
-export function parseTimestamp(value: unknown, field: string): string {
-  if (typeof value !== 'string') throw new LibraryValidationError(`${field} is required`);
-  const timestamp = Date.parse(value);
-  if (!Number.isFinite(timestamp)) throw new LibraryValidationError(`${field} must be a valid date`);
-  return new Date(timestamp).toISOString();
-}
-
 export function parseMovie(value: unknown): Movie {
   if (!isRecord(value)) throw new LibraryValidationError('Movie details are required');
 
@@ -132,49 +119,3 @@ export function parseMovie(value: unknown): Movie {
   return movie;
 }
 
-function asArray(value: unknown, field: string): unknown[] {
-  if (value === undefined) return [];
-  if (!Array.isArray(value) || value.length > 1000) {
-    throw new LibraryValidationError(`${field} must be an array`);
-  }
-  return value;
-}
-
-export function parseImportPayload(value: unknown): LibraryData {
-  if (!isRecord(value)) throw new LibraryValidationError('Library import data is required');
-
-  const watchlist: WatchlistEntry[] = [];
-  for (const item of asArray(value.watchlist, 'Watchlist')) {
-    if (!isRecord(item)) throw new LibraryValidationError('Invalid Watchlist entry');
-    const movie = parseMovie(item.movie);
-    watchlist.push({
-      movieId: movie.id,
-      addedAt: parseTimestamp(item.addedAt, 'Added at'),
-      movie,
-    });
-  }
-
-  const watched: WatchedEntry[] = [];
-  for (const item of asArray(value.watched, 'Watched')) {
-    if (!isRecord(item)) throw new LibraryValidationError('Invalid Watched entry');
-    const movie = parseMovie(item.movie);
-    watched.push({
-      movieId: movie.id,
-      watchedAt: parseTimestamp(item.watchedAt, 'Watched at'),
-      movie,
-    });
-  }
-
-  const history: HistoryEntry[] = [];
-  for (const item of asArray(value.history, 'Movies')) {
-    if (!isRecord(item)) throw new LibraryValidationError('Invalid viewing history entry');
-    const movie = parseMovie(item.movie);
-    history.push({
-      movieId: movie.id,
-      viewedAt: parseTimestamp(item.viewedAt, 'Viewed at'),
-      movie,
-    });
-  }
-
-  return { watchlist, watched, history };
-}
