@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import AuthPage, { type AuthMode } from './AuthPage.tsx';
+import ConfirmEmailPage, { type ConfirmEmailKind } from './ConfirmEmailPage.tsx';
 import MyAccountPage from './MyAccountPage.tsx';
 import ResetPasswordPage from './ResetPasswordPage.tsx';
 import {
@@ -1208,7 +1209,13 @@ export default function App() {
   const [passwordResetOpen, setPasswordResetOpen] = useState(
     () => typeof window !== 'undefined' && window.location.pathname === '/reset-password',
   );
-  const [passwordResetToken] = useState<string | null>(() =>
+  const [confirmEmailKind, setConfirmEmailKind] = useState<ConfirmEmailKind | null>(() => {
+    if (typeof window === 'undefined') return null;
+    if (window.location.pathname === '/verify-email') return 'verification';
+    if (window.location.pathname === '/confirm-email-change') return 'change';
+    return null;
+  });
+  const [linkToken] = useState<string | null>(() =>
     typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('token') : null,
   );
   const [libraryError, setLibraryError] = useState<string | null>(null);
@@ -1731,6 +1738,7 @@ export default function App() {
     if (selectedMedia !== null) handleCloseMovie();
     setAccountOpen(false);
     setPasswordResetOpen(false);
+    setConfirmEmailKind(null);
     if (window.location.pathname !== '/') {
       window.history.replaceState({}, '', '/');
     }
@@ -1749,11 +1757,30 @@ export default function App() {
     setAuthPage('signin');
   }
 
+  async function handleConfirmEmailDone() {
+    const kind = confirmEmailKind;
+    setConfirmEmailKind(null);
+    if (window.location.pathname !== '/') {
+      window.history.replaceState({}, '', '/');
+    }
+    if (kind === 'verification') {
+      setAuthPage('signin');
+      return;
+    }
+    try {
+      const updated = await fetchCurrentUser();
+      if (updated) setAuthUser(updated);
+    } catch {
+      // Keep the current view if the profile refresh fails.
+    }
+  }
+
   function handleOpenAuth(mode: AuthMode) {
     setLibraryError(null);
     setAuthRequiredMessage(null);
     setAccountOpen(false);
     setPasswordResetOpen(false);
+    setConfirmEmailKind(null);
     setAuthPage(mode);
   }
 
@@ -1775,15 +1802,15 @@ export default function App() {
     setAuthPage(null);
   }
 
-  async function handleAuthSubmit(values: RegistrationInput) {
+  async function handleAuthSubmit(values: RegistrationInput): Promise<string | void> {
     setLibraryError(null);
     setAuthRequiredMessage(null);
 
-    const user =
-      authPage === 'signup'
-        ? await registerUser(values)
-        : await loginUser({ email: values.email, password: values.password });
+    if (authPage === 'signup') {
+      return registerUser(values);
+    }
 
+    const user = await loginUser({ email: values.email, password: values.password });
     setAuthUser(user);
     setAuthStatus('authenticated');
 
@@ -2285,9 +2312,16 @@ export default function App() {
             </div>
           </div>
         )}
-        {passwordResetOpen ? (
+        {confirmEmailKind !== null ? (
+          <ConfirmEmailPage
+            kind={confirmEmailKind}
+            token={linkToken}
+            onBack={handleGoHome}
+            onDone={() => void handleConfirmEmailDone()}
+          />
+        ) : passwordResetOpen ? (
           <ResetPasswordPage
-            token={passwordResetToken}
+            token={linkToken}
             onBack={handleGoHome}
             onDone={handleOpenPasswordResetFromLink}
           />

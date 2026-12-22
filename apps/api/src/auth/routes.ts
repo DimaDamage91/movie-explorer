@@ -4,11 +4,13 @@ import {
   authService,
   ConfigurationError,
   DuplicateEmailError,
+  EmailNotVerifiedError,
   InvalidCredentialsError,
   SESSION_MAX_AGE_MS,
   ValidationError,
   type AuthResult,
 } from './service.ts';
+import { RateLimitError } from './rateLimit.ts';
 import type { AuthUser } from './types.ts';
 
 export const SESSION_COOKIE = 'movienote_session';
@@ -45,6 +47,11 @@ function clearSessionCookie(response: Response): void {
 }
 
 function sendAuthError(response: Response, error: unknown): void {
+  if (error instanceof RateLimitError) {
+    response.setHeader('Retry-After', String(error.retryAfterSeconds));
+    response.status(429).json({ error: error.message });
+    return;
+  }
   if (error instanceof ValidationError) {
     response.status(400).json({ error: error.message });
     return;
@@ -57,8 +64,12 @@ function sendAuthError(response: Response, error: unknown): void {
     response.status(401).json({ error: error.message });
     return;
   }
+  if (error instanceof EmailNotVerifiedError) {
+    response.status(403).json({ error: error.message, code: error.code });
+    return;
+  }
   if (error instanceof ConfigurationError) {
-    console.error('[auth] Password reset configuration error', { message: error.message });
+    console.error('[auth] Email configuration error', { message: error.message });
     response.status(503).json({ error: error.message });
     return;
   }
@@ -95,7 +106,8 @@ function authenticatedUser(response: Response): AuthUser {
 export function registerAuthRoutes(app: Express): void {
   app.post('/api/auth/register', async (request, response) => {
     try {
-      sendAuthResult(response, 201, await authService.register(request.body));
+      const result = await authService.register(request.body, request);
+      response.status(201).json({ user: result.user, message: result.message });
     } catch (error) {
       sendAuthError(response, error);
     }
@@ -133,10 +145,41 @@ export function registerAuthRoutes(app: Express): void {
     }
   });
 
+  app.post('/api/auth/email-verification/confirm', async (request, response) => {
+    try {
+      await authService.confirmEmailVerification(request.body);
+      response.status(204).end();
+    } catch (error) {
+      sendAuthError(response, error);
+    }
+  });
+
+  app.post('/api/auth/email-verification/resend', async (request, response) => {
+    try {
+      const message = await authService.resendEmailVerification(request.body, request);
+      response.status(202).json({ message });
+    } catch (error) {
+      sendAuthError(response, error);
+    }
+  });
+
   app.patch('/api/auth/email', requireAuth, async (request, response) => {
     try {
-      const user = await authService.updateEmail(authenticatedUser(response).id, request.body);
-      response.json({ user });
+      const message = await authService.requestEmailChange(
+        authenticatedUser(response).id,
+        request.body,
+        request,
+      );
+      response.status(202).json({ message });
+    } catch (error) {
+      sendAuthError(response, error);
+    }
+  });
+
+  app.post('/api/auth/email/change-confirm', async (request, response) => {
+    try {
+      await authService.confirmEmailChange(request.body);
+      response.status(204).end();
     } catch (error) {
       sendAuthError(response, error);
     }
@@ -144,10 +187,8 @@ export function registerAuthRoutes(app: Express): void {
 
   app.post('/api/auth/password-reset/request', async (request, response) => {
     try {
-      await authService.requestPasswordReset(request.body);
-      response.status(202).json({
-        message: 'If an account exists for that email, a password reset link has been sent.',
-      });
+      const message = await authService.requestPasswordReset(request.body, request);
+      response.status(202).json({ message });
     } catch (error) {
       sendAuthError(response, error);
     }

@@ -3,6 +3,7 @@ export interface AuthUser {
   firstName: string;
   lastName: string;
   email: string;
+  emailVerified: boolean;
   avatarDataUrl: string | null;
 }
 
@@ -19,9 +20,12 @@ export interface LoginInput {
 }
 
 export class AuthError extends Error {
-  constructor(message: string) {
+  readonly code?: string;
+
+  constructor(message: string, code?: string) {
     super(message);
     this.name = 'AuthError';
+    this.code = code;
   }
 }
 
@@ -38,8 +42,13 @@ async function request(path: string, init?: RequestInit): Promise<Response> {
 
 async function readError(response: Response, fallback: string): Promise<AuthError> {
   try {
-    const data = (await response.json()) as { error?: unknown };
-    if (typeof data.error === 'string' && data.error !== '') return new AuthError(data.error);
+    const data = (await response.json()) as { error?: unknown; code?: unknown };
+    if (typeof data.error === 'string' && data.error !== '') {
+      return new AuthError(
+        data.error,
+        typeof data.code === 'string' ? data.code : undefined,
+      );
+    }
   } catch {
     // Fall back to a generic message when the error body is not JSON.
   }
@@ -55,12 +64,23 @@ async function readUser(response: Response, fallback: string): Promise<AuthUser>
   return data.user;
 }
 
-export async function registerUser(input: RegistrationInput): Promise<AuthUser> {
+async function readMessage(response: Response, fallback: string): Promise<string> {
+  if (!response.ok) throw await readError(response, fallback);
+  const data = (await response.json()) as { message?: unknown };
+  return typeof data.message === 'string' && data.message !== ''
+    ? data.message
+    : fallback;
+}
+
+export async function registerUser(input: RegistrationInput): Promise<string> {
   const response = await request('/api/auth/register', {
     method: 'POST',
     body: JSON.stringify(input),
   });
-  return readUser(response, 'Could not create the account');
+  return readMessage(
+    response,
+    'Account created. Check your email to confirm your address before signing in.',
+  );
 }
 
 export async function loginUser(input: LoginInput): Promise<AuthUser> {
@@ -93,12 +113,42 @@ export async function updateProfile(input: {
   return readUser(response, 'Could not update your profile');
 }
 
-export async function updateEmail(input: { email: string }): Promise<AuthUser> {
+export async function confirmEmailVerification(token: string): Promise<void> {
+  const response = await request('/api/auth/email-verification/confirm', {
+    method: 'POST',
+    body: JSON.stringify({ token }),
+  });
+  if (!response.ok) throw await readError(response, 'Could not confirm your email');
+}
+
+export async function resendVerificationEmail(email: string): Promise<string> {
+  const response = await request('/api/auth/email-verification/resend', {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+  });
+  return readMessage(
+    response,
+    'If an account exists for that email and needs confirmation, a new verification link has been sent.',
+  );
+}
+
+export async function requestEmailChange(input: {
+  email: string;
+  password: string;
+}): Promise<string> {
   const response = await request('/api/auth/email', {
     method: 'PATCH',
     body: JSON.stringify(input),
   });
-  return readUser(response, 'Could not update your email');
+  return readMessage(response, 'Check your new email address to confirm the change.');
+}
+
+export async function confirmEmailChange(token: string): Promise<void> {
+  const response = await request('/api/auth/email/change-confirm', {
+    method: 'POST',
+    body: JSON.stringify({ token }),
+  });
+  if (!response.ok) throw await readError(response, 'Could not confirm your new email address');
 }
 
 export async function requestPasswordReset(email: string): Promise<string> {
@@ -106,11 +156,10 @@ export async function requestPasswordReset(email: string): Promise<string> {
     method: 'POST',
     body: JSON.stringify({ email }),
   });
-  if (!response.ok) throw await readError(response, 'Could not request a password reset');
-  const data = (await response.json()) as { message?: unknown };
-  return typeof data.message === 'string' && data.message !== ''
-    ? data.message
-    : 'If an account exists for that email, a password reset link has been sent.';
+  return readMessage(
+    response,
+    'If an account exists for that email, a password reset link has been sent.',
+  );
 }
 
 export async function confirmPasswordReset(input: {

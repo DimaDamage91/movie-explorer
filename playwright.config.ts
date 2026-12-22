@@ -44,6 +44,9 @@ export default defineConfig({
         // Account and library routes use the isolated in-memory adapter during
         // browser tests, so the suite needs no external PostgreSQL database.
         AUTH_STORE: 'memory',
+        FRONTEND_URL: `http://localhost:${webPort}`,
+        // Dev-only link log so browser tests can confirm emails without Brevo.
+        AUTH_DEV_LINK_LOG: `${process.cwd()}/test-results/auth-links.log`,
       },
     },
     {

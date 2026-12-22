@@ -145,6 +145,16 @@ Still open:
 - Email is unique; duplicate registration is rejected.
 - Passwords are hashed with bcrypt. Plain-text passwords, session tokens and movie library data are never stored in browser `localStorage`.
 - Invalid input is rejected with a visible error on both the form and the API.
+- Registration sends an email confirmation link (Brevo HTTP API). The account is created even if email delivery fails, and the user can request another link with "Resend email" both after sign-up and when sign-in is rejected for an unverified address.
+- Confirming email happens only when the user clicks the button on `/verify-email`, never on page load. Unverified accounts cannot sign in.
+- Changing the email address requires the current password, sends a confirmation link to the new address and a notice to the old address. The current address stays active and verified until the new one is confirmed.
+
+### Password reset
+
+- "Forgot password?" opens a form that sends a single-use reset link to the entered address. The response is identical whether the account exists or email sending fails.
+- The reset link page (`/reset-password`) has two password fields (new password and confirmation). Confirming the reset invalidates all existing sessions for the account.
+- Tokens are CSPRNG values; only their SHA-256 hashes are stored in PostgreSQL. Verification and email-change tokens expire after 24 hours; password-reset tokens expire after 1 hour.
+- All endpoints that send email are rate-limited per IP and per email address.
 
 ### Session and access
 

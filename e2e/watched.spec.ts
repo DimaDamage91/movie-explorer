@@ -1,24 +1,15 @@
 import { expect, test, type Page } from '@playwright/test';
+import { signUp, uniqueEmail } from './authHelpers.ts';
 
-function uniqueEmail(): string {
-  return `watched-${Date.now()}-${Math.random().toString(36).slice(2)}@example.com`;
-}
-
-async function signUp(page: Page) {
-  await page.getByRole('button', { name: 'Sign up' }).click();
-  await page.getByLabel('First Name').fill('Ada');
-  await page.getByLabel('Last Name').fill('Tester');
-  await page.getByLabel('Email').fill(uniqueEmail());
-  await page.getByLabel('Password').fill('a-secure-password');
-  await page.getByRole('button', { name: 'Create account' }).click();
-  await expect(page.getByText('Hi, Ada')).toBeVisible();
+function signUpAda(page: Page) {
+  return signUp(page, uniqueEmail('watched'), 'Ada');
 }
 
 test('signed-in user can mark a Watchlist movie as watched and see it in Watched after reload', async ({
   page,
 }) => {
   await page.goto('/');
-  await signUp(page);
+  await signUpAda(page);
 
   const matrixCard = page
     .locator('li')

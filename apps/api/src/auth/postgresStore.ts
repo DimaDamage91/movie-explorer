@@ -1,6 +1,13 @@
 import type { QueryResultRow } from 'pg';
 import { query } from '../db.ts';
-import { DuplicateEmailError, type AuthStore, type AuthUser, type StoredUser } from './types.ts';
+import {
+  DuplicateEmailError,
+  type AuthStore,
+  type AuthUser,
+  type EmailChangeConsumerResult,
+  type StoredUser,
+  type TokenConsumerResult,
+} from './types.ts';
 
 interface UserRow extends QueryResultRow {
   id: string | number;
@@ -8,8 +15,11 @@ interface UserRow extends QueryResultRow {
   last_name: string;
   email: string;
   password_hash: string;
+  email_verified_at: Date | string | null;
   avatar_data_url: string | null;
 }
+
+const USER_COLUMNS = `id, first_name, last_name, email, password_hash, email_verified_at, avatar_data_url`;
 
 function toAuthUser(row: UserRow): AuthUser {
   return {
@@ -17,12 +27,17 @@ function toAuthUser(row: UserRow): AuthUser {
     firstName: row.first_name,
     lastName: row.last_name,
     email: row.email,
+    emailVerified: row.email_verified_at !== null,
     avatarDataUrl: row.avatar_data_url ?? null,
   };
 }
 
 function toStoredUser(row: UserRow): StoredUser {
   return { ...toAuthUser(row), passwordHash: row.password_hash };
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  return error instanceof Error && 'code' in error && error.code === '23505';
 }
 
 export class PostgresAuthStore implements AuthStore {
@@ -36,22 +51,19 @@ export class PostgresAuthStore implements AuthStore {
       const result = await query<UserRow>(
         `INSERT INTO users (first_name, last_name, email, password_hash)
          VALUES ($1, $2, $3, $4)
-         RETURNING id, first_name, last_name, email, password_hash, avatar_data_url`,
+         RETURNING ${USER_COLUMNS}`,
         [input.firstName, input.lastName, input.email, input.passwordHash],
       );
       return toAuthUser(result.rows[0]);
     } catch (error) {
-      if (error instanceof Error && 'code' in error && error.code === '23505') {
-        throw new DuplicateEmailError();
-      }
+      if (isUniqueViolation(error)) throw new DuplicateEmailError();
       throw error;
     }
   }
 
   async findUserByEmail(email: string): Promise<StoredUser | null> {
     const result = await query<UserRow>(
-      `SELECT id, first_name, last_name, email, password_hash, avatar_data_url
-       FROM users WHERE email = $1`,
+      `SELECT ${USER_COLUMNS} FROM users WHERE email = $1`,
       [email],
     );
     const row = result.rows[0];
@@ -60,8 +72,7 @@ export class PostgresAuthStore implements AuthStore {
 
   async findUserById(id: number): Promise<AuthUser | null> {
     const result = await query<UserRow>(
-      `SELECT id, first_name, last_name, email, password_hash, avatar_data_url
-       FROM users WHERE id = $1`,
+      `SELECT ${USER_COLUMNS} FROM users WHERE id = $1`,
       [id],
     );
     const row = result.rows[0];
@@ -75,29 +86,38 @@ export class PostgresAuthStore implements AuthStore {
     const result = await query<UserRow>(
       `UPDATE users SET first_name = $2, last_name = $3
        WHERE id = $1
-       RETURNING id, first_name, last_name, email, password_hash, avatar_data_url`,
+       RETURNING ${USER_COLUMNS}`,
       [userId, input.firstName, input.lastName],
     );
     const row = result.rows[0];
     return row ? toAuthUser(row) : null;
   }
 
-  async updateEmail(userId: number, email: string): Promise<AuthUser | null> {
+  async confirmEmailChange(userId: number, newEmail: string): Promise<AuthUser | null> {
     try {
       const result = await query<UserRow>(
-        `UPDATE users SET email = $2
+        `UPDATE users SET email = $2, email_verified_at = CURRENT_TIMESTAMP
          WHERE id = $1
-         RETURNING id, first_name, last_name, email, password_hash, avatar_data_url`,
-        [userId, email],
+         RETURNING ${USER_COLUMNS}`,
+        [userId, newEmail],
       );
       const row = result.rows[0];
       return row ? toAuthUser(row) : null;
     } catch (error) {
-      if (error instanceof Error && 'code' in error && error.code === '23505') {
-        throw new DuplicateEmailError();
-      }
+      if (isUniqueViolation(error)) throw new DuplicateEmailError();
       throw error;
     }
+  }
+
+  async markEmailVerified(userId: number): Promise<AuthUser | null> {
+    const result = await query<UserRow>(
+      `UPDATE users SET email_verified_at = CURRENT_TIMESTAMP
+       WHERE id = $1
+       RETURNING ${USER_COLUMNS}`,
+      [userId],
+    );
+    const row = result.rows[0];
+    return row ? toAuthUser(row) : null;
   }
 
   async updatePasswordHash(userId: number, passwordHash: string): Promise<boolean> {
@@ -112,7 +132,7 @@ export class PostgresAuthStore implements AuthStore {
     const result = await query<UserRow>(
       `UPDATE users SET avatar_data_url = $2
        WHERE id = $1
-       RETURNING id, first_name, last_name, email, password_hash, avatar_data_url`,
+       RETURNING ${USER_COLUMNS}`,
       [userId, avatarDataUrl],
     );
     const row = result.rows[0];
@@ -133,7 +153,8 @@ export class PostgresAuthStore implements AuthStore {
 
   async findSessionUser(tokenHash: string): Promise<AuthUser | null> {
     const result = await query<UserRow>(
-      `SELECT u.id, u.first_name, u.last_name, u.email, u.password_hash, u.avatar_data_url
+      `SELECT u.id, u.first_name, u.last_name, u.email, u.password_hash,
+              u.email_verified_at, u.avatar_data_url
        FROM sessions s
        JOIN users u ON u.id = s.user_id
        WHERE s.token_hash = $1 AND s.expires_at > CURRENT_TIMESTAMP`,
@@ -147,6 +168,10 @@ export class PostgresAuthStore implements AuthStore {
     await query(`DELETE FROM sessions WHERE token_hash = $1`, [tokenHash]);
   }
 
+  async deleteSessionsForUser(userId: number): Promise<void> {
+    await query(`DELETE FROM sessions WHERE user_id = $1`, [userId]);
+  }
+
   async createPasswordResetToken(userId: number, tokenHash: string, expiresAt: Date): Promise<void> {
     await query(
       `INSERT INTO password_reset_tokens (user_id, token_hash, expires_at)
@@ -155,7 +180,7 @@ export class PostgresAuthStore implements AuthStore {
     );
   }
 
-  async consumePasswordResetToken(tokenHash: string): Promise<{ userId: number } | null> {
+  async consumePasswordResetToken(tokenHash: string): Promise<TokenConsumerResult | null> {
     const result = await query<{ user_id: string | number }>(
       `UPDATE password_reset_tokens
        SET used_at = CURRENT_TIMESTAMP
@@ -172,6 +197,77 @@ export class PostgresAuthStore implements AuthStore {
   async invalidatePasswordResetTokensForUser(userId: number): Promise<void> {
     await query(
       `UPDATE password_reset_tokens
+       SET used_at = CURRENT_TIMESTAMP
+       WHERE user_id = $1 AND used_at IS NULL`,
+      [userId],
+    );
+  }
+
+  async createEmailVerificationToken(
+    userId: number,
+    tokenHash: string,
+    expiresAt: Date,
+  ): Promise<void> {
+    await query(
+      `INSERT INTO email_verification_tokens (user_id, token_hash, expires_at)
+       VALUES ($1, $2, $3)`,
+      [userId, tokenHash, expiresAt],
+    );
+  }
+
+  async consumeEmailVerificationToken(tokenHash: string): Promise<TokenConsumerResult | null> {
+    const result = await query<{ user_id: string | number }>(
+      `UPDATE email_verification_tokens
+       SET used_at = CURRENT_TIMESTAMP
+       WHERE token_hash = $1
+         AND used_at IS NULL
+         AND expires_at > CURRENT_TIMESTAMP
+       RETURNING user_id`,
+      [tokenHash],
+    );
+    const row = result.rows[0];
+    return row ? { userId: Number(row.user_id) } : null;
+  }
+
+  async invalidateEmailVerificationTokensForUser(userId: number): Promise<void> {
+    await query(
+      `UPDATE email_verification_tokens
+       SET used_at = CURRENT_TIMESTAMP
+       WHERE user_id = $1 AND used_at IS NULL`,
+      [userId],
+    );
+  }
+
+  async createEmailChangeToken(
+    userId: number,
+    newEmail: string,
+    tokenHash: string,
+    expiresAt: Date,
+  ): Promise<void> {
+    await query(
+      `INSERT INTO email_change_tokens (user_id, new_email, token_hash, expires_at)
+       VALUES ($1, $2, $3, $4)`,
+      [userId, newEmail, tokenHash, expiresAt],
+    );
+  }
+
+  async consumeEmailChangeToken(tokenHash: string): Promise<EmailChangeConsumerResult | null> {
+    const result = await query<{ user_id: string | number; new_email: string }>(
+      `UPDATE email_change_tokens
+       SET used_at = CURRENT_TIMESTAMP
+       WHERE token_hash = $1
+         AND used_at IS NULL
+         AND expires_at > CURRENT_TIMESTAMP
+       RETURNING user_id, new_email`,
+      [tokenHash],
+    );
+    const row = result.rows[0];
+    return row ? { userId: Number(row.user_id), newEmail: row.new_email } : null;
+  }
+
+  async invalidateEmailChangeTokensForUser(userId: number): Promise<void> {
+    await query(
+      `UPDATE email_change_tokens
        SET used_at = CURRENT_TIMESTAMP
        WHERE user_id = $1 AND used_at IS NULL`,
       [userId],

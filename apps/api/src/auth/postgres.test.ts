@@ -54,18 +54,55 @@ describe.skipIf(!process.env.DATABASE_URL)('PostgreSQL auth and library persiste
     const firstInput = registration();
     const secondInput = registration();
 
-    const registered = await first.post('/api/auth/register').send(firstInput);
-    expect(registered.status).toBe(201);
-    await second.post('/api/auth/register').send(secondInput);
+    const verifyTokens = new Map<string, string>();
+    const originalInfo = console.info;
+    console.info = (...args: unknown[]) => {
+      const parts = args.map(String).join(' ').split(' ');
+      const url = parts.at(-1);
+      const email = parts
+        .find((part) => part.includes('@example.com'))
+        ?.replace(/[^A-Za-z0-9@._+-]/g, '');
+      if (url?.includes('/verify-email?token=') && email) {
+        verifyTokens.set(email, new URL(url).searchParams.get('token') ?? '');
+      }
+    };
+    try {
+      expect((await first.post('/api/auth/register').send(firstInput)).status).toBe(201);
+      expect((await second.post('/api/auth/register').send(secondInput)).status).toBe(201);
+    } finally {
+      console.info = originalInfo;
+    }
+    for (const input of [firstInput, secondInput]) {
+      expect(
+        (
+          await request(app)
+            .post('/api/auth/email-verification/confirm')
+            .send({ token: verifyTokens.get(input.email) })
+        ).status,
+      ).toBe(204);
+    }
 
-    const stored = await query<{ password_hash: string }>(
-      `SELECT password_hash FROM users WHERE email = $1`,
+    expect(
+      (
+        await second
+          .post('/api/auth/login')
+          .send({ email: secondInput.email, password: secondInput.password })
+      ).status,
+    ).toBe(200);
+
+    const stored = await query<{ password_hash: string; email_verified_at: Date | null }>(
+      `SELECT password_hash, email_verified_at FROM users WHERE email = $1`,
       [firstInput.email],
     );
     expect(stored.rows[0].password_hash).not.toBe(firstInput.password);
     expect(stored.rows[0].password_hash).toMatch(/^\$2[aby]\$/);
+    expect(stored.rows[0].email_verified_at).not.toBeNull();
 
-    expect((await first.get('/api/auth/me')).status).toBe(200);
+    expect((await first.get('/api/auth/me')).status).toBe(401);
+    const firstLogin = await first
+      .post('/api/auth/login')
+      .send({ email: firstInput.email, password: firstInput.password });
+    expect(firstLogin.status).toBe(200);
 
     const added = await first.post('/api/library/watchlist').send({ movie });
     expect(added.status).toBe(201);
@@ -83,7 +120,7 @@ describe.skipIf(!process.env.DATABASE_URL)('PostgreSQL auth and library persiste
     await second.delete(`/api/library/watched/movie/${movie.id}`);
     expect((await first.get('/api/library')).body.watched).toHaveLength(1);
 
-    const cookie = cookieHeader(registered);
+    const cookie = cookieHeader(firstLogin);
     expect((await first.post('/api/auth/logout')).status).toBe(204);
     expect(
       (await request(app).get('/api/auth/me').set('Cookie', cookie)).status,

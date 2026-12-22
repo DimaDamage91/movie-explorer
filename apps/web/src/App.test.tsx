@@ -43,6 +43,7 @@ const signedInUser: AuthUser = {
   firstName: 'Ada',
   lastName: 'Lovelace',
   email: 'ada@example.com',
+  emailVerified: true,
   avatarDataUrl: null,
 };
 
@@ -1785,12 +1786,18 @@ describe('account authentication', () => {
     return JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
   }
 
-  it('registers with all four fields and loads the account library without importing anything', async () => {
+  it('registers with all four fields, asks for email confirmation and does not sign in or import anything', async () => {
     const fetchMock = installFetchMock({
       movies: movies as MockMovie[],
       onFetch: (url) =>
         url.pathname === '/api/auth/register'
-          ? jsonResponse({ user: signedInUser }, 201)
+          ? jsonResponse(
+              {
+                user: signedInUser,
+                message: 'Account created. Check your email to confirm your address before signing in.',
+              },
+              201,
+            )
           : undefined,
     });
 
@@ -1810,7 +1817,9 @@ describe('account authentication', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
 
-    expect(await screen.findByText('Hi, Ada')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Check your email' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Resend email' })).toBeInTheDocument();
+    expect(screen.queryByText('Hi, Ada')).not.toBeInTheDocument();
     expect(requestBody(fetchMock, '/api/auth/register')).toEqual({
       firstName: 'Ada',
       lastName: 'Lovelace',
@@ -1826,7 +1835,107 @@ describe('account authentication', () => {
       fetchMock.mock.calls.some(
         ([input]) => parseUrl(input as RequestInfo | URL).pathname === '/api/library',
       ),
-    ).toBe(true);
+    ).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Resend email' }));
+    await waitFor(() => {
+      expect(requestBody(fetchMock, '/api/auth/email-verification/resend')).toEqual({
+        email: 'ada@example.com',
+      });
+    });
+  });
+
+  it('offers Resend email when sign-in is rejected because the email is unverified', async () => {
+    const fetchMock = installFetchMock({
+      onFetch: (url) =>
+        url.pathname === '/api/auth/login'
+          ? jsonResponse(
+              {
+                error: 'Please confirm your email before signing in.',
+                code: 'EMAIL_NOT_VERIFIED',
+              },
+              403,
+            )
+          : undefined,
+    });
+
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in' }));
+    fireEvent.change(screen.getByLabelText('Email'), {
+      target: { value: 'ada@example.com' },
+    });
+    fireEvent.change(screen.getByLabelText('Password', { selector: 'input' }), {
+      target: { value: 'long-enough' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Please confirm your email before signing in.',
+    );
+    const resend = screen.getByRole('button', { name: 'Resend email' });
+    fireEvent.click(resend);
+    await waitFor(() => {
+      expect(requestBody(fetchMock, '/api/auth/email-verification/resend')).toEqual({
+        email: 'ada@example.com',
+      });
+    });
+  });
+
+  it('confirms email only after the confirmation button is clicked', async () => {
+    window.history.replaceState({}, '', '/verify-email?token=confirmation-token-123');
+    const fetchMock = installFetchMock({
+      onFetch: (url) =>
+        url.pathname === '/api/auth/email-verification/confirm'
+          ? new Response(null, { status: 204 })
+          : undefined,
+    });
+
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Confirm your email' })).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some(
+        ([input]) =>
+          parseUrl(input as RequestInfo | URL).pathname === '/api/auth/email-verification/confirm',
+      ),
+    ).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm email' }));
+    await waitFor(() => {
+      expect(requestBody(fetchMock, '/api/auth/email-verification/confirm')).toEqual({
+        token: 'confirmation-token-123',
+      });
+    });
+    expect(await screen.findByRole('status')).toHaveTextContent('Your email is confirmed');
+    window.history.replaceState({}, '', '/');
+  });
+
+  it('confirms a changed email only after the confirmation button is clicked', async () => {
+    window.history.replaceState({}, '', '/confirm-email-change?token=change-token-123');
+    const fetchMock = installFetchMock({
+      authUser: signedInUser,
+      onFetch: (url) =>
+        url.pathname === '/api/auth/email/change-confirm'
+          ? new Response(null, { status: 204 })
+          : undefined,
+    });
+
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Confirm your new email' })).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some(
+        ([input]) =>
+          parseUrl(input as RequestInfo | URL).pathname === '/api/auth/email/change-confirm',
+      ),
+    ).toBe(false);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm new email' }));
+    await waitFor(() => {
+      expect(requestBody(fetchMock, '/api/auth/email/change-confirm')).toEqual({
+        token: 'change-token-123',
+      });
+    });
+    expect(await screen.findByRole('status')).toHaveTextContent('Your email address has been updated');
+    window.history.replaceState({}, '', '/');
   });
 
   it('restores a session from the cookie and clears the view on logout without changing account data', async () => {

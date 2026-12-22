@@ -1,9 +1,9 @@
 import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   deleteAccount,
+  requestEmailChange,
   requestPasswordReset,
   updateAvatar,
-  updateEmail,
   updateProfile,
   type AuthUser,
 } from './auth.ts';
@@ -98,9 +98,10 @@ export default function MyAccountPage({
   const [profileSaved, setProfileSaved] = useState(false);
 
   const [email, setEmail] = useState(user.email);
+  const [emailPassword, setEmailPassword] = useState('');
   const [emailBusy, setEmailBusy] = useState(false);
   const [emailError, setEmailError] = useState<string | null>(null);
-  const [emailSaved, setEmailSaved] = useState(false);
+  const [emailSaved, setEmailSaved] = useState<string | null>(null);
 
   const [resetBusy, setResetBusy] = useState(false);
   const [resetError, setResetError] = useState<string | null>(null);
@@ -138,13 +139,16 @@ export default function MyAccountPage({
     event.preventDefault();
     setEmailBusy(true);
     setEmailError(null);
-    setEmailSaved(false);
+    setEmailSaved(null);
     try {
-      const updated = await updateEmail({ email: email.trim() });
-      onUserChange(updated);
-      setEmailSaved(true);
+      const message = await requestEmailChange({
+        email: email.trim(),
+        password: emailPassword,
+      });
+      setEmailSaved(message);
+      setEmailPassword('');
     } catch (error) {
-      setEmailError(errorMessage(error, 'Could not update your email.'));
+      setEmailError(errorMessage(error, 'Could not request an email change.'));
     } finally {
       setEmailBusy(false);
     }
@@ -343,11 +347,14 @@ export default function MyAccountPage({
         <section aria-labelledby="email-heading" className={SECTION_CLASS}>
           <p className="text-xs font-semibold tracking-[0.2em] text-muted uppercase">Email Address</p>
           <h2 id="email-heading" className="mt-2 text-lg font-semibold text-ink">Email</h2>
-          <p className="mt-1 text-sm text-muted">Change the email address you use to sign in.</p>
+          <p className="mt-1 text-sm text-muted">
+            Enter your new email address and current password. Your current address stays active
+            until you confirm the link sent to the new one.
+          </p>
 
           <form onSubmit={handleEmailSubmit} className="mt-5 flex flex-col gap-4">
             <label className={LABEL_CLASS}>
-              Email
+              New Email
               <input
                 type="email"
                 name="email"
@@ -358,11 +365,24 @@ export default function MyAccountPage({
                 required
               />
             </label>
+            <label className={LABEL_CLASS}>
+              Current password
+              <input
+                type="password"
+                name="currentPassword"
+                autoComplete="current-password"
+                value={emailPassword}
+                onChange={(event) => setEmailPassword(event.target.value)}
+                minLength={8}
+                className={FIELD_CLASS}
+                required
+              />
+            </label>
             {emailError && <Notice kind="error" message={emailError} />}
-            {emailSaved && <Notice kind="success" message="Email saved." />}
+            {emailSaved && <Notice kind="success" message={emailSaved} />}
             <div>
               <button type="submit" disabled={emailBusy} className={PRIMARY_BUTTON}>
-                {emailBusy ? 'Saving…' : 'Save email'}
+                {emailBusy ? 'Sending…' : 'Send confirmation link'}
               </button>
             </div>
           </form>
