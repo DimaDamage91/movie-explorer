@@ -2327,6 +2327,7 @@ export default function App() {
           />
         ) : authPage !== null ? (
           <AuthPage
+            key={authPage}
             mode={authPage}
             onModeChange={setAuthPage}
             onBack={() => setAuthPage(null)}

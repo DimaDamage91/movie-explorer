@@ -1,10 +1,12 @@
-import { useState, type FormEvent } from 'react';
+import { useState } from 'react';
+import { useForm } from 'react-hook-form';
 import {
   AuthError,
   requestPasswordReset,
   resendVerificationEmail,
   type RegistrationInput,
 } from './auth.ts';
+import { emailRules, FIELD_ERROR_CLASS, nameRules, passwordRules } from './validation.ts';
 
 const FOCUS_RING =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-graphite';
@@ -20,14 +22,17 @@ interface AuthPageProps {
   onSubmit: (values: RegistrationInput) => Promise<string | void>;
 }
 
+interface AuthFormValues {
+  firstName?: string;
+  lastName?: string;
+  email: string;
+  password?: string;
+}
+
 const FIELD_CLASS = `w-full rounded-lg border border-line bg-graphite-deep/70 px-3 py-2.5 text-sm text-ink placeholder:text-muted/70 focus:border-accent focus:outline-none ${FOCUS_RING}`;
 const LABEL_CLASS = 'flex flex-col gap-1.5 text-xs font-semibold tracking-wide text-muted uppercase';
 
 export default function AuthPage({ mode, onModeChange, onBack, onSubmit }: AuthPageProps) {
-  const [firstName, setFirstName] = useState('');
-  const [lastName, setLastName] = useState('');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -37,8 +42,21 @@ export default function AuthPage({ mode, onModeChange, onBack, onSubmit }: AuthP
   const [resendNotice, setResendNotice] = useState<string | null>(null);
   const [resendError, setResendError] = useState<string | null>(null);
 
+  const {
+    register,
+    handleSubmit,
+    watch,
+    formState: { errors },
+  } = useForm<AuthFormValues>({
+    mode: 'onTouched',
+    reValidateMode: 'onChange',
+    shouldUnregister: true,
+    defaultValues: { firstName: '', lastName: '', email: '', password: '' },
+  });
+
   const isSignUp = mode === 'signup';
   const isForgot = mode === 'forgot';
+  const currentEmail = watch('email') ?? '';
 
   function clearMessages() {
     setError(null);
@@ -65,28 +83,26 @@ export default function AuthPage({ mode, onModeChange, onBack, onSubmit }: AuthP
     }
   }
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function handleFormSubmit(values: AuthFormValues) {
     setBusy(true);
     clearMessages();
 
     try {
       if (isForgot) {
-        const message = await requestPasswordReset(email.trim());
+        const message = await requestPasswordReset(values.email.trim());
         setNotice(message);
-        setBusy(false);
         return;
       }
 
-      const values: RegistrationInput = {
-        firstName: firstName.trim(),
-        lastName: lastName.trim(),
-        email: email.trim(),
-        password,
+      const submitted: RegistrationInput = {
+        firstName: (values.firstName ?? '').trim(),
+        lastName: (values.lastName ?? '').trim(),
+        email: values.email.trim(),
+        password: values.password ?? '',
       };
-      const result = await onSubmit(values);
+      const result = await onSubmit(submitted);
       if (typeof result === 'string') {
-        setPendingEmail(values.email);
+        setPendingEmail(submitted.email);
         setNotice(result);
       }
     } catch (submitError) {
@@ -184,48 +200,63 @@ export default function AuthPage({ mode, onModeChange, onBack, onSubmit }: AuthP
           </div>
         </div>
       ) : (
-        <form onSubmit={handleSubmit} className="mt-6 flex flex-col gap-4">
+        <form onSubmit={handleSubmit(handleFormSubmit)} noValidate className="mt-6 flex flex-col gap-4">
           {isSignUp && (
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <label className={LABEL_CLASS}>
-                First Name
+              <div className={LABEL_CLASS}>
+                <label htmlFor="auth-first-name">First Name</label>
                 <input
+                  id="auth-first-name"
                   type="text"
-                  name="firstName"
                   autoComplete="given-name"
-                  value={firstName}
-                  onChange={(event) => setFirstName(event.target.value)}
+                  aria-invalid={errors.firstName ? true : undefined}
+                  aria-describedby={errors.firstName ? 'auth-first-name-error' : undefined}
+                  {...register('firstName', nameRules('First Name'))}
                   className={FIELD_CLASS}
-                  required
                 />
-              </label>
-              <label className={LABEL_CLASS}>
-                Last Name
+                {errors.firstName && (
+                  <p id="auth-first-name-error" role="alert" className={FIELD_ERROR_CLASS}>
+                    {errors.firstName.message}
+                  </p>
+                )}
+              </div>
+              <div className={LABEL_CLASS}>
+                <label htmlFor="auth-last-name">Last Name</label>
                 <input
+                  id="auth-last-name"
                   type="text"
-                  name="lastName"
                   autoComplete="family-name"
-                  value={lastName}
-                  onChange={(event) => setLastName(event.target.value)}
+                  aria-invalid={errors.lastName ? true : undefined}
+                  aria-describedby={errors.lastName ? 'auth-last-name-error' : undefined}
+                  {...register('lastName', nameRules('Last Name'))}
                   className={FIELD_CLASS}
-                  required
                 />
-              </label>
+                {errors.lastName && (
+                  <p id="auth-last-name-error" role="alert" className={FIELD_ERROR_CLASS}>
+                    {errors.lastName.message}
+                  </p>
+                )}
+              </div>
             </div>
           )}
 
-          <label className={LABEL_CLASS}>
-            Email
+          <div className={LABEL_CLASS}>
+            <label htmlFor="auth-email">Email</label>
             <input
+              id="auth-email"
               type="email"
-              name="email"
               autoComplete="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
+              aria-invalid={errors.email ? true : undefined}
+              aria-describedby={errors.email ? 'auth-email-error' : undefined}
+              {...register('email', emailRules())}
               className={FIELD_CLASS}
-              required
             />
-          </label>
+            {errors.email && (
+              <p id="auth-email-error" role="alert" className={FIELD_ERROR_CLASS}>
+                {errors.email.message}
+              </p>
+            )}
+          </div>
 
           {!isForgot && (
             <div className="flex flex-col gap-1.5">
@@ -249,14 +280,17 @@ export default function AuthPage({ mode, onModeChange, onBack, onSubmit }: AuthP
               <input
                 id="auth-password"
                 type="password"
-                name="password"
                 autoComplete={isSignUp ? 'new-password' : 'current-password'}
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                minLength={8}
+                aria-invalid={errors.password ? true : undefined}
+                aria-describedby={errors.password ? 'auth-password-error' : undefined}
+                {...register('password', passwordRules())}
                 className={FIELD_CLASS}
-                required
               />
+              {errors.password && (
+                <p id="auth-password-error" role="alert" className={FIELD_ERROR_CLASS}>
+                  {errors.password.message}
+                </p>
+              )}
             </div>
           )}
 
@@ -265,11 +299,11 @@ export default function AuthPage({ mode, onModeChange, onBack, onSubmit }: AuthP
               {error}
             </p>
           )}
-          {verificationRequired && email.trim() !== '' && (
+          {verificationRequired && currentEmail.trim() !== '' && (
             <button
               type="button"
               disabled={resendBusy}
-              onClick={() => void handleResend(email)}
+              onClick={() => void handleResend(currentEmail)}
               className={SECONDARY_BUTTON}
             >
               {resendBusy ? 'Sending…' : 'Resend email'}

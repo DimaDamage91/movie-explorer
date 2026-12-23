@@ -1,4 +1,5 @@
-import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useRef, useState, type ChangeEvent } from 'react';
+import { useForm } from 'react-hook-form';
 import {
   deleteAccount,
   requestEmailChange,
@@ -7,6 +8,7 @@ import {
   updateProfile,
   type AuthUser,
 } from './auth.ts';
+import { emailRules, FIELD_ERROR_CLASS, nameRules, passwordRules } from './validation.ts';
 
 const FOCUS_RING =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-graphite';
@@ -16,6 +18,16 @@ const DANGER_BUTTON = `inline-flex items-center justify-center gap-2 rounded-lg 
 const FIELD_CLASS = `w-full rounded-lg border border-line bg-graphite-deep/70 px-3 py-2.5 text-sm text-ink placeholder:text-muted/70 focus:border-accent focus:outline-none ${FOCUS_RING}`;
 const LABEL_CLASS = 'flex flex-col gap-1.5 text-xs font-semibold tracking-wide text-muted uppercase';
 const SECTION_CLASS = 'rounded-2xl border border-line/70 bg-card p-5 shadow-card sm:p-6';
+
+interface NameFormValues {
+  firstName: string;
+  lastName: string;
+}
+
+interface EmailFormValues {
+  email: string;
+  password: string;
+}
 
 function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error && error.message !== '' ? error.message : fallback;
@@ -91,14 +103,29 @@ export default function MyAccountPage({
   onUserChange: (user: AuthUser) => void;
   onAccountDeleted: () => void;
 }) {
-  const [firstName, setFirstName] = useState(user.firstName);
-  const [lastName, setLastName] = useState(user.lastName);
+  const {
+    register: registerName,
+    handleSubmit: handleNameSubmit,
+    formState: { errors: nameErrors },
+  } = useForm<NameFormValues>({
+    mode: 'onTouched',
+    reValidateMode: 'onChange',
+    defaultValues: { firstName: user.firstName, lastName: user.lastName },
+  });
   const [profileBusy, setProfileBusy] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
   const [profileSaved, setProfileSaved] = useState(false);
 
-  const [email, setEmail] = useState(user.email);
-  const [emailPassword, setEmailPassword] = useState('');
+  const {
+    register: registerEmail,
+    handleSubmit: handleEmailFormSubmit,
+    resetField: resetEmailPassword,
+    formState: { errors: emailErrors },
+  } = useForm<EmailFormValues>({
+    mode: 'onTouched',
+    reValidateMode: 'onChange',
+    defaultValues: { email: user.email, password: '' },
+  });
   const [emailBusy, setEmailBusy] = useState(false);
   const [emailError, setEmailError] = useState<string | null>(null);
   const [emailSaved, setEmailSaved] = useState<string | null>(null);
@@ -116,15 +143,14 @@ export default function MyAccountPage({
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [deleteArmed, setDeleteArmed] = useState(false);
 
-  async function handleProfileSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function handleProfileSubmit(values: NameFormValues) {
     setProfileBusy(true);
     setProfileError(null);
     setProfileSaved(false);
     try {
       const updated = await updateProfile({
-        firstName: firstName.trim(),
-        lastName: lastName.trim(),
+        firstName: values.firstName.trim(),
+        lastName: values.lastName.trim(),
       });
       onUserChange(updated);
       setProfileSaved(true);
@@ -135,18 +161,17 @@ export default function MyAccountPage({
     }
   }
 
-  async function handleEmailSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
+  async function handleEmailSubmit(values: EmailFormValues) {
     setEmailBusy(true);
     setEmailError(null);
     setEmailSaved(null);
     try {
       const message = await requestEmailChange({
-        email: email.trim(),
-        password: emailPassword,
+        email: values.email.trim(),
+        password: values.password,
       });
       setEmailSaved(message);
-      setEmailPassword('');
+      resetEmailPassword('password');
     } catch (error) {
       setEmailError(errorMessage(error, 'Could not request an email change.'));
     } finally {
@@ -309,31 +334,41 @@ export default function MyAccountPage({
           <h2 id="personal-account-heading" className="mt-2 text-lg font-semibold text-ink">Name</h2>
           <p className="mt-1 text-sm text-muted">Update the first and last name on your account.</p>
 
-          <form onSubmit={handleProfileSubmit} className="mt-5 flex flex-col gap-4">
-            <label className={LABEL_CLASS}>
-              First Name
+          <form onSubmit={handleNameSubmit(handleProfileSubmit)} noValidate className="mt-5 flex flex-col gap-4">
+            <div className={LABEL_CLASS}>
+              <label htmlFor="account-first-name">First Name</label>
               <input
+                id="account-first-name"
                 type="text"
-                name="firstName"
                 autoComplete="given-name"
-                value={firstName}
-                onChange={(event) => setFirstName(event.target.value)}
+                aria-invalid={nameErrors.firstName ? true : undefined}
+                aria-describedby={nameErrors.firstName ? 'account-first-name-error' : undefined}
+                {...registerName('firstName', nameRules('First Name'))}
                 className={FIELD_CLASS}
-                required
               />
-            </label>
-            <label className={LABEL_CLASS}>
-              Last Name
+              {nameErrors.firstName && (
+                <p id="account-first-name-error" role="alert" className={FIELD_ERROR_CLASS}>
+                  {nameErrors.firstName.message}
+                </p>
+              )}
+            </div>
+            <div className={LABEL_CLASS}>
+              <label htmlFor="account-last-name">Last Name</label>
               <input
+                id="account-last-name"
                 type="text"
-                name="lastName"
                 autoComplete="family-name"
-                value={lastName}
-                onChange={(event) => setLastName(event.target.value)}
+                aria-invalid={nameErrors.lastName ? true : undefined}
+                aria-describedby={nameErrors.lastName ? 'account-last-name-error' : undefined}
+                {...registerName('lastName', nameRules('Last Name'))}
                 className={FIELD_CLASS}
-                required
               />
-            </label>
+              {nameErrors.lastName && (
+                <p id="account-last-name-error" role="alert" className={FIELD_ERROR_CLASS}>
+                  {nameErrors.lastName.message}
+                </p>
+              )}
+            </div>
             {profileError && <Notice kind="error" message={profileError} />}
             {profileSaved && <Notice kind="success" message="Name saved." />}
             <div>
@@ -352,32 +387,41 @@ export default function MyAccountPage({
             until you confirm the link sent to the new one.
           </p>
 
-          <form onSubmit={handleEmailSubmit} className="mt-5 flex flex-col gap-4">
-            <label className={LABEL_CLASS}>
-              New Email
+          <form onSubmit={handleEmailFormSubmit(handleEmailSubmit)} noValidate className="mt-5 flex flex-col gap-4">
+            <div className={LABEL_CLASS}>
+              <label htmlFor="account-new-email">New Email</label>
               <input
+                id="account-new-email"
                 type="email"
-                name="email"
                 autoComplete="email"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
+                aria-invalid={emailErrors.email ? true : undefined}
+                aria-describedby={emailErrors.email ? 'account-new-email-error' : undefined}
+                {...registerEmail('email', emailRules())}
                 className={FIELD_CLASS}
-                required
               />
-            </label>
-            <label className={LABEL_CLASS}>
-              Current password
+              {emailErrors.email && (
+                <p id="account-new-email-error" role="alert" className={FIELD_ERROR_CLASS}>
+                  {emailErrors.email.message}
+                </p>
+              )}
+            </div>
+            <div className={LABEL_CLASS}>
+              <label htmlFor="account-current-password">Current password</label>
               <input
+                id="account-current-password"
                 type="password"
-                name="currentPassword"
                 autoComplete="current-password"
-                value={emailPassword}
-                onChange={(event) => setEmailPassword(event.target.value)}
-                minLength={8}
+                aria-invalid={emailErrors.password ? true : undefined}
+                aria-describedby={emailErrors.password ? 'account-current-password-error' : undefined}
+                {...registerEmail('password', passwordRules('Current password'))}
                 className={FIELD_CLASS}
-                required
               />
-            </label>
+              {emailErrors.password && (
+                <p id="account-current-password-error" role="alert" className={FIELD_ERROR_CLASS}>
+                  {emailErrors.password.message}
+                </p>
+              )}
+            </div>
             {emailError && <Notice kind="error" message={emailError} />}
             {emailSaved && <Notice kind="success" message={emailSaved} />}
             <div>
