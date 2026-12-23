@@ -1,8 +1,5 @@
-import { readFileSync, readdirSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { Pool, type QueryResultRow } from 'pg';
-import './env.ts';
+import '../config/env.ts';
 
 export class DatabaseNotConfiguredError extends Error {
   constructor() {
@@ -54,19 +51,4 @@ export async function query<T extends QueryResultRow = QueryResultRow>(
   params: unknown[] = [],
 ) {
   return getPool().query<T>(text, params);
-}
-
-// Migrations are idempotent, so they can run on every deployment start.
-export async function runMigrations(): Promise<void> {
-  if (!isDatabaseConfigured()) return;
-
-  const migrationsDir = fileURLToPath(new URL('../db/migrations', import.meta.url));
-  const files = readdirSync(migrationsDir)
-    .filter((file) => file.endsWith('.sql'))
-    .sort();
-
-  for (const file of files) {
-    const sql = readFileSync(path.join(migrationsDir, file), 'utf8');
-    await getPool().query(sql);
-  }
 }

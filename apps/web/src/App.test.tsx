@@ -1,8 +1,8 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App.tsx';
-import type { AuthUser } from './auth.ts';
-import type { LibraryData, WatchlistEntry, WatchedEntry } from './library.ts';
+import type { AuthUser } from './types/auth.ts';
+import type { LibraryData, WatchlistEntry, WatchedEntry } from './types/library.ts';
 
 const movies = [
   {

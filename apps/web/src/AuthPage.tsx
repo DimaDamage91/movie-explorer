@@ -4,14 +4,17 @@ import {
   AuthError,
   requestPasswordReset,
   resendVerificationEmail,
-  type RegistrationInput,
-} from './auth.ts';
-import { emailRules, FIELD_ERROR_CLASS, nameRules, passwordRules } from './validation.ts';
-
-const FOCUS_RING =
-  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-graphite';
-const PRIMARY_BUTTON = `inline-flex items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-graphite-deep transition duration-200 hover:bg-accent-hover active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`;
-const SECONDARY_BUTTON = `inline-flex items-center justify-center gap-2 rounded-lg border border-line bg-card px-4 py-2 text-sm font-semibold text-ink transition duration-200 hover:border-accent/60 hover:bg-raised active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`;
+} from './api/auth.ts';
+import {
+  FIELD_CLASS,
+  FIELD_ERROR_CLASS,
+  FOCUS_RING,
+  LABEL_CLASS,
+  PRIMARY_BUTTON,
+  SECONDARY_BUTTON,
+} from './constants/styles.ts';
+import type { RegistrationInput } from './types/auth.ts';
+import { emailRules, nameRules, passwordRules } from './utils/validation.ts';
 
 export type AuthMode = 'signin' | 'signup' | 'forgot';
 
@@ -28,9 +31,6 @@ interface AuthFormValues {
   email: string;
   password?: string;
 }
-
-const FIELD_CLASS = `w-full rounded-lg border border-line bg-graphite-deep/70 px-3 py-2.5 text-sm text-ink placeholder:text-muted/70 focus:border-accent focus:outline-none ${FOCUS_RING}`;
-const LABEL_CLASS = 'flex flex-col gap-1.5 text-xs font-semibold tracking-wide text-muted uppercase';
 
 export default function AuthPage({ mode, onModeChange, onBack, onSubmit }: AuthPageProps) {
   const [busy, setBusy] = useState(false);

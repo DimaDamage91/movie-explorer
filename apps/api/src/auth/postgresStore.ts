@@ -1,5 +1,5 @@
 import type { QueryResultRow } from 'pg';
-import { query } from '../db.ts';
+import { query } from '../db/pool.ts';
 import {
   DuplicateEmailError,
   type AuthStore,

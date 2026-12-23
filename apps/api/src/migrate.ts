@@ -1,4 +1,5 @@
-import { isDatabaseConfigured, runMigrations } from './db.ts';
+import { runMigrations } from './db/migrate.ts';
+import { isDatabaseConfigured } from './db/pool.ts';
 
 if (!isDatabaseConfigured()) {
   console.error('Set DATABASE_URL before running migrations.');

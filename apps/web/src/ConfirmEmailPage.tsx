@@ -1,10 +1,6 @@
 import { useState } from 'react';
-import { confirmEmailChange, confirmEmailVerification } from './auth.ts';
-
-const FOCUS_RING =
-  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-graphite';
-const PRIMARY_BUTTON = `inline-flex items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-graphite-deep transition duration-200 hover:bg-accent-hover active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`;
-const SECONDARY_BUTTON = `inline-flex items-center justify-center gap-2 rounded-lg border border-line bg-card px-4 py-2 text-sm font-semibold text-ink transition duration-200 hover:border-accent/60 hover:bg-raised active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`;
+import { confirmEmailChange, confirmEmailVerification } from './api/auth.ts';
+import { PRIMARY_BUTTON, SECONDARY_BUTTON } from './constants/styles.ts';
 
 export type ConfirmEmailKind = 'verification' | 'change';
 

@@ -1,81 +1,14 @@
-// Functions that call the backend live here. Add new API calls next to this one.
-
-export type MediaType = 'movie' | 'tv';
-export type CatalogCategory = 'movies' | 'animation' | 'series';
-
-export interface VersionInfo {
-  name: string;
-  version: string;
-}
-
-export interface MovieVideo {
-  id: string;
-  key: string;
-  name: string;
-  site: string;
-  type: string;
-  official: boolean;
-  publishedAt?: string | null;
-}
-
-export interface Movie {
-  id: number;
-  // TV entries carry this so details and local lists do not collide with a
-  // movie that has the same numeric ID. Movies omit it for compatibility.
-  mediaType?: MediaType;
-  title: string;
-  releaseYear: number | null;
-  posterUrl: string | null;
-  // Optional for compatibility with Watchlist/Watched snapshots saved before
-  // TMDB support was added. Newer responses include these fields when available.
-  backdropUrl?: string | null;
-  overview: string;
-  rating: number | null;
-  // Optional for the same reason: used for sorting when available.
-  popularity?: number;
-  releaseDate?: string | null;
-  // Readable production country names from TMDB.
-  productionCountries?: string[];
-  // YouTube trailers and teasers, only returned by the movie details endpoint.
-  videos?: MovieVideo[];
-  genres?: string[];
-  runtime?: number | null;
-  director?: string | null;
-  cast?: string[];
-}
-
-export interface MoviePage {
-  movies: Movie[];
-  page: number;
-  totalPages: number;
-}
-
-export interface GenreOption {
-  id: number;
-  name: string;
-}
-
-export interface CountryOption {
-  // ISO 3166-1 alpha-2 code accepted by TMDB's with_origin_country filter.
-  code: string;
-  name: string;
-}
-
-// Filters sent to the backend, which applies them through TMDB Discover.
-export interface CatalogFilters {
-  genreId?: number;
-  yearFrom?: number;
-  yearTo?: number;
-  country?: string;
-  minRating?: number;
-  maxRating?: number;
-}
-
-export interface CatalogQuery extends CatalogFilters {
-  search?: string;
-  page?: number;
-  category?: CatalogCategory;
-}
+import { fetchJson } from './client.ts';
+import type {
+  CatalogCategory,
+  CatalogQuery,
+  CountryOption,
+  GenreOption,
+  MediaType,
+  Movie,
+  MoviePage,
+  VersionInfo,
+} from '../types/movie.ts';
 
 interface MovieListResponse {
   movies: Movie[];
@@ -89,13 +22,7 @@ interface MovieDetailsResponse {
 
 export async function fetchVersion(signal?: AbortSignal): Promise<VersionInfo> {
   // A relative URL: in development Vite forwards /api/* to the Express server.
-  const response = await fetch('/api/version', { signal });
-
-  if (!response.ok) {
-    throw new Error(`Request failed with status ${response.status}`);
-  }
-
-  return (await response.json()) as VersionInfo;
+  return fetchJson<VersionInfo>('/api/version', signal);
 }
 
 // The backend owns filtering and pagination: every active filter is applied by
@@ -116,13 +43,7 @@ export async function fetchMovies(
   if (query.page !== undefined && query.page > 1) params.push(`page=${query.page}`);
 
   const url = params.length > 0 ? `/api/movies?${params.join('&')}` : '/api/movies';
-  const response = await fetch(url, { signal });
-
-  if (!response.ok) {
-    throw new Error(`Request failed with status ${response.status}`);
-  }
-
-  const data = (await response.json()) as MovieListResponse;
+  const data = await fetchJson<MovieListResponse>(url, signal);
   return {
     movies: data.movies,
     page: data.page ?? 1,
@@ -136,13 +57,7 @@ export async function fetchMovieDetails(
   mediaType: MediaType = 'movie',
 ): Promise<Movie> {
   const path = mediaType === 'tv' ? `/api/tv/${id}` : `/api/movies/${id}`;
-  const response = await fetch(path, { signal });
-
-  if (!response.ok) {
-    throw new Error(`Request failed with status ${response.status}`);
-  }
-
-  const data = (await response.json()) as MovieDetailsResponse;
+  const data = await fetchJson<MovieDetailsResponse>(path, signal);
   return data.movie;
 }
 
@@ -153,13 +68,7 @@ export async function fetchGenres(
   signal?: AbortSignal,
 ): Promise<GenreOption[]> {
   const query = category === 'movies' ? '' : `?category=${category}`;
-  const response = await fetch(`/api/movies/genres${query}`, { signal });
-
-  if (!response.ok) {
-    throw new Error(`Request failed with status ${response.status}`);
-  }
-
-  const data = (await response.json()) as { genres?: unknown };
+  const data = await fetchJson<{ genres?: unknown }>(`/api/movies/genres${query}`, signal);
   if (!Array.isArray(data.genres)) return [];
 
   return data.genres.flatMap((genre): GenreOption[] => {
@@ -180,13 +89,7 @@ export async function fetchGenres(
 // Every country TMDB knows about, with the ISO code Discover expects. The
 // backend caches the configuration response, so the list is page-independent.
 export async function fetchCountries(signal?: AbortSignal): Promise<CountryOption[]> {
-  const response = await fetch('/api/movies/countries', { signal });
-
-  if (!response.ok) {
-    throw new Error(`Request failed with status ${response.status}`);
-  }
-
-  const data = (await response.json()) as { countries?: unknown };
+  const data = await fetchJson<{ countries?: unknown }>('/api/movies/countries', signal);
   if (!Array.isArray(data.countries)) return [];
 
   return data.countries.flatMap((country): CountryOption[] => {
@@ -211,13 +114,7 @@ export async function fetchReleaseYears(
   signal?: AbortSignal,
 ): Promise<number[]> {
   const query = category === 'movies' ? '' : `?category=${category}`;
-  const response = await fetch(`/api/movies/years${query}`, { signal });
-
-  if (!response.ok) {
-    throw new Error(`Request failed with status ${response.status}`);
-  }
-
-  const data = (await response.json()) as { years?: unknown };
+  const data = await fetchJson<{ years?: unknown }>(`/api/movies/years${query}`, signal);
   if (!Array.isArray(data.years)) return [];
 
   return data.years.filter(

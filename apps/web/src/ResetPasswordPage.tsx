@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { confirmPasswordReset } from './auth.ts';
-import { FIELD_ERROR_CLASS, passwordRules } from './validation.ts';
+import { confirmPasswordReset } from './api/auth.ts';
+import { FIELD_ERROR_CLASS } from './constants/styles.ts';
+import { passwordRules } from './utils/validation.ts';
 
 const FOCUS_RING =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-graphite';

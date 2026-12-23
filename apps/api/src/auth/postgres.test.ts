@@ -1,9 +1,10 @@
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { query, runMigrations } from '../db.ts';
+import { SESSION_COOKIE } from '../config/constants.ts';
+import { runMigrations } from '../db/migrate.ts';
+import { query } from '../db/pool.ts';
 import type { Movie } from '../movies/types.ts';
 import { app } from '../server.ts';
-import { SESSION_COOKIE } from './routes.ts';
 
 // This suite runs against a real database when DATABASE_URL is provided. The
 // default unit suite stays database-free through AUTH_STORE=memory in auth.test.ts.

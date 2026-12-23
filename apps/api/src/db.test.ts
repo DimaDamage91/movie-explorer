@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { postgresSslOptions } from './db.ts';
+import { postgresSslOptions } from './db/pool.ts';
 
 const originalEnv = {
   NODE_ENV: process.env.NODE_ENV,

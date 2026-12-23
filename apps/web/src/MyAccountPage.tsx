@@ -6,18 +6,19 @@ import {
   requestPasswordReset,
   updateAvatar,
   updateProfile,
-  type AuthUser,
-} from './auth.ts';
-import { emailRules, FIELD_ERROR_CLASS, nameRules, passwordRules } from './validation.ts';
-
-const FOCUS_RING =
-  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-graphite';
-const PRIMARY_BUTTON = `inline-flex items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-graphite-deep transition duration-200 hover:bg-accent-hover active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`;
-const SECONDARY_BUTTON = `inline-flex items-center justify-center gap-2 rounded-lg border border-line bg-card px-4 py-2 text-sm font-semibold text-ink transition duration-200 hover:border-accent/60 hover:bg-raised active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`;
-const DANGER_BUTTON = `inline-flex items-center justify-center gap-2 rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-2 text-sm font-semibold text-red-200 transition duration-200 hover:bg-red-500/20 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`;
-const FIELD_CLASS = `w-full rounded-lg border border-line bg-graphite-deep/70 px-3 py-2.5 text-sm text-ink placeholder:text-muted/70 focus:border-accent focus:outline-none ${FOCUS_RING}`;
-const LABEL_CLASS = 'flex flex-col gap-1.5 text-xs font-semibold tracking-wide text-muted uppercase';
-const SECTION_CLASS = 'rounded-2xl border border-line/70 bg-card p-5 shadow-card sm:p-6';
+} from './api/auth.ts';
+import {
+  DANGER_BUTTON,
+  FIELD_CLASS,
+  FIELD_ERROR_CLASS,
+  LABEL_CLASS,
+  PRIMARY_BUTTON,
+  SECONDARY_BUTTON,
+  SECTION_CLASS,
+} from './constants/styles.ts';
+import type { AuthUser } from './types/auth.ts';
+import { errorMessage, initials } from './utils/format.ts';
+import { emailRules, nameRules, passwordRules } from './utils/validation.ts';
 
 interface NameFormValues {
   firstName: string;
@@ -27,16 +28,6 @@ interface NameFormValues {
 interface EmailFormValues {
   email: string;
   password: string;
-}
-
-function errorMessage(error: unknown, fallback: string): string {
-  return error instanceof Error && error.message !== '' ? error.message : fallback;
-}
-
-function initials(user: AuthUser): string {
-  const first = user.firstName.trim().charAt(0).toUpperCase();
-  const last = user.lastName.trim().charAt(0).toUpperCase();
-  return `${first}${last}` || 'U';
 }
 
 async function readAvatarFile(file: File): Promise<string> {

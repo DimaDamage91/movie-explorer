@@ -5,8 +5,6 @@ export interface TextFieldRules {
   validate: (value: unknown) => true | string;
 }
 
-export const FIELD_ERROR_CLASS = 'text-xs font-medium normal-case text-red-300';
-
 function utf8ByteLength(value: string): number {
   let bytes = 0;
   for (const char of value) {

@@ -1,7 +1,7 @@
 import express from 'express';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { requireTrustedOrigin } from './origin.ts';
+import { requireTrustedOrigin } from './middleware/requireTrustedOrigin.ts';
 
 const testApp = express();
 testApp.use(requireTrustedOrigin);

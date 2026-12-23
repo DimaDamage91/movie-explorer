@@ -1,28 +1,6 @@
-import type { MediaType, Movie } from './api.ts';
-
-export interface WatchlistEntry {
-  movieId: number;
-  addedAt: string;
-  movie: Movie;
-}
-
-export interface WatchedEntry {
-  movieId: number;
-  watchedAt: string;
-  movie: Movie;
-}
-
-export interface HistoryEntry {
-  movieId: number;
-  viewedAt: string;
-  movie: Movie;
-}
-
-export interface LibraryData {
-  watchlist: WatchlistEntry[];
-  watched: WatchedEntry[];
-  history: HistoryEntry[];
-}
+import { apiRequest, readApiErrorBody } from './client.ts';
+import type { MediaType, Movie } from '../types/movie.ts';
+import type { LibraryData, WatchlistEntry, WatchedEntry } from '../types/library.ts';
 
 class LibraryRequestError extends Error {
   constructor(message: string) {
@@ -31,25 +9,10 @@ class LibraryRequestError extends Error {
   }
 }
 
-async function request(path: string, init?: RequestInit): Promise<Response> {
-  return fetch(path, {
-    ...init,
-    credentials: 'same-origin',
-    headers: {
-      'Content-Type': 'application/json',
-      ...init?.headers,
-    },
-  });
-}
-
 async function readError(response: Response, fallback: string): Promise<LibraryRequestError> {
-  try {
-    const data = (await response.json()) as { error?: unknown };
-    if (typeof data.error === 'string' && data.error !== '') {
-      return new LibraryRequestError(data.error);
-    }
-  } catch {
-    // Use the generic message for non-JSON error responses.
+  const data = await readApiErrorBody(response);
+  if (typeof data?.error === 'string' && data.error !== '') {
+    return new LibraryRequestError(data.error);
   }
   return new LibraryRequestError(fallback);
 }
@@ -59,13 +22,13 @@ function mediaTypeOf(movie: Movie): MediaType {
 }
 
 export async function fetchLibrary(signal?: AbortSignal): Promise<LibraryData> {
-  const response = await request('/api/library', { signal });
+  const response = await apiRequest('/api/library', { signal });
   if (!response.ok) throw await readError(response, 'Could not load your library');
   return (await response.json()) as LibraryData;
 }
 
 export async function addLibraryWatchlist(movie: Movie): Promise<WatchlistEntry> {
-  const response = await request('/api/library/watchlist', {
+  const response = await apiRequest('/api/library/watchlist', {
     method: 'POST',
     body: JSON.stringify({ movie }),
   });
@@ -74,7 +37,7 @@ export async function addLibraryWatchlist(movie: Movie): Promise<WatchlistEntry>
 }
 
 export async function removeLibraryWatchlist(movie: Movie): Promise<void> {
-  const response = await request(
+  const response = await apiRequest(
     `/api/library/watchlist/${mediaTypeOf(movie)}/${movie.id}`,
     { method: 'DELETE' },
   );
@@ -82,7 +45,7 @@ export async function removeLibraryWatchlist(movie: Movie): Promise<void> {
 }
 
 export async function markLibraryWatched(movie: Movie): Promise<WatchedEntry> {
-  const response = await request('/api/library/watched', {
+  const response = await apiRequest('/api/library/watched', {
     method: 'POST',
     body: JSON.stringify({ movie }),
   });
@@ -91,14 +54,14 @@ export async function markLibraryWatched(movie: Movie): Promise<WatchedEntry> {
 }
 
 export async function removeLibraryWatched(movie: Movie): Promise<void> {
-  const response = await request(`/api/library/watched/${mediaTypeOf(movie)}/${movie.id}`, {
+  const response = await apiRequest(`/api/library/watched/${mediaTypeOf(movie)}/${movie.id}`, {
     method: 'DELETE',
   });
   if (!response.ok) throw await readError(response, 'Could not remove the movie from Watched');
 }
 
 export async function recordLibraryHistory(movie: Movie): Promise<void> {
-  const response = await request('/api/library/history', {
+  const response = await apiRequest('/api/library/history', {
     method: 'POST',
     body: JSON.stringify({ movie }),
   });

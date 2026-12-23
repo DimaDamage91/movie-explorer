@@ -9,6 +9,7 @@ import {
 } from './email.ts';
 import { consumeRateLimit } from './rateLimit.ts';
 import { createAuthStore } from './store.ts';
+import { isRecord } from '../shared/utils.ts';
 import { DuplicateEmailError, type AuthUser } from './types.ts';
 
 const SALT_ROUNDS = 10;
@@ -94,10 +95,6 @@ const RESEND_MESSAGE =
   'If an account exists for that email and needs confirmation, a new verification link has been sent.';
 const RESET_MESSAGE =
   'If an account exists for that email, a password reset link has been sent.';
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function readName(value: unknown, field: string): string {
   if (typeof value !== 'string') throw new ValidationError(`${field} is required`);

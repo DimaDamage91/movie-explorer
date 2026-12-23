@@ -1,30 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import AuthPage, { type AuthMode } from './AuthPage.tsx';
-import ConfirmEmailPage, { type ConfirmEmailKind } from './ConfirmEmailPage.tsx';
-import MyAccountPage from './MyAccountPage.tsx';
-import ResetPasswordPage from './ResetPasswordPage.tsx';
-import {
-  fetchCurrentUser,
-  loginUser,
-  logoutUser,
-  registerUser,
-  type AuthUser,
-  type RegistrationInput,
-} from './auth.ts';
-import {
-  fetchCountries,
-  fetchGenres,
-  fetchMovieDetails,
-  fetchMovies,
-  fetchReleaseYears,
-  type CatalogCategory,
-  type CatalogFilters,
-  type CountryOption,
-  type GenreOption,
-  type MediaType,
-  type Movie,
-  type MovieVideo,
-} from './api.ts';
+import { fetchCurrentUser, loginUser, logoutUser, registerUser } from './api/auth.ts';
 import {
   addLibraryWatchlist,
   fetchLibrary,
@@ -32,47 +7,92 @@ import {
   recordLibraryHistory,
   removeLibraryWatched,
   removeLibraryWatchlist,
-  type WatchlistEntry,
-  type WatchedEntry,
-} from './library.ts';
-
-// Wait for a short pause in typing so that a request is not sent for every keystroke.
-const SEARCH_DEBOUNCE_MS = 300;
-
-// Shared button and badge styles keep the visual language consistent.
-const FOCUS_RING =
-  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-graphite';
-const PRIMARY_BUTTON = `inline-flex items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-graphite-deep transition duration-200 hover:bg-accent-hover active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`;
-const SECONDARY_BUTTON = `inline-flex items-center justify-center gap-2 rounded-lg border border-line bg-card px-4 py-2 text-sm font-semibold text-ink transition duration-200 hover:border-accent/60 hover:bg-raised active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 ${FOCUS_RING}`;
-const ACCENT_BADGE =
-  'inline-flex max-w-full items-center rounded-full border border-accent/40 bg-accent/10 px-2 py-1 text-[0.65rem] font-semibold text-accent sm:px-3 sm:text-xs';
-const NEUTRAL_BADGE =
-  'inline-flex max-w-full items-center rounded-full border border-line bg-graphite-deep/80 px-2 py-1 text-[0.65rem] font-semibold text-ink sm:px-3 sm:text-xs';
-const FILTER_LABEL =
-  'flex flex-col gap-1 text-[0.7rem] font-semibold tracking-[0.15em] text-muted uppercase';
-const FILTER_GROUP_LABEL = 'text-[0.7rem] font-semibold tracking-[0.15em] text-muted uppercase';
-const FILTER_INPUT = `rounded-lg border border-line bg-card px-2 py-1.5 text-sm font-medium text-ink transition duration-200 hover:border-accent/50 focus:border-accent focus:outline-none ${FOCUS_RING}`;
-const FILTER_SELECT = `dropdown-select rounded-lg border border-line bg-card px-3 py-1.5 text-sm font-medium text-ink transition duration-200 hover:border-accent/50 focus:border-accent focus:outline-none ${FOCUS_RING}`;
-// Phones use two readable cards per row; tablets get three roomier cards, while
-// the desktop grid and its gaps stay unchanged from 1024px upwards.
-const MOVIE_GRID =
-  'mt-6 grid grid-cols-2 gap-3 sm:grid-cols-2 sm:gap-5 md:grid-cols-3 md:gap-6 lg:gap-5 xl:grid-cols-4';
-
-// The genre and country filters use "all" to mean "no restriction".
-const ALL_FILTER = 'all';
-const EMPTY_GENRE_OPTIONS: GenreOption[] = [];
-
-type SortOption = 'rating' | 'releaseDate' | 'title';
-// The catalog arrives ordered by TMDB popularity. Rating is the sensible
-// default once popularity is no longer available as an explicit sort option.
-const DEFAULT_SORT: SortOption = 'rating';
-
-// Year and rating ranges are inclusive. Year inputs only accept complete,
-// plausible years; the rating range follows TMDB's 0–10 scale.
-const MIN_FILTER_YEAR = 1800;
-const MAX_FILTER_YEAR = 2100;
-const MIN_RATING = 0;
-const MAX_RATING = 10;
+} from './api/library.ts';
+import {
+  fetchCountries,
+  fetchGenres,
+  fetchMovieDetails,
+  fetchMovies,
+  fetchReleaseYears,
+} from './api/movies.ts';
+import AuthPage, { type AuthMode } from './AuthPage.tsx';
+import ConfirmEmailPage, { type ConfirmEmailKind } from './ConfirmEmailPage.tsx';
+import {
+  ALL_FILTER,
+  DEFAULT_SORT,
+  EMPTY_GENRE_OPTIONS,
+  MAX_FILTER_YEAR,
+  MAX_RATING,
+  MIN_FILTER_YEAR,
+  MIN_RATING,
+  SEARCH_DEBOUNCE_MS,
+  type SortOption,
+} from './constants/filters.ts';
+import {
+  ACCENT_BADGE,
+  FILTER_GROUP_LABEL,
+  FILTER_INPUT,
+  FILTER_LABEL,
+  FILTER_SELECT,
+  FOCUS_RING,
+  MOVIE_GRID,
+  NEUTRAL_BADGE,
+  PRIMARY_BUTTON,
+  SECONDARY_BUTTON,
+} from './constants/styles.ts';
+import { useInView } from './hooks/useInView.ts';
+import { usePrefersReducedMotion } from './hooks/usePrefersReducedMotion.ts';
+import MyAccountPage from './MyAccountPage.tsx';
+import ResetPasswordPage from './ResetPasswordPage.tsx';
+import type { AuthUser, RegistrationInput } from './types/auth.ts';
+import type { WatchlistEntry, WatchedEntry } from './types/library.ts';
+import type {
+  CatalogCategory,
+  CatalogFilters,
+  CountryOption,
+  GenreOption,
+  MediaType,
+  Movie,
+  MovieVideo,
+} from './types/movie.ts';
+import {
+  clampRating,
+  formatRatingBound,
+  isYearInputValid,
+  parseFilterYear,
+  parseRatingInput,
+  sanitizeYearInput,
+} from './utils/filters.ts';
+import {
+  errorMessage,
+  formatCast,
+  formatCountries,
+  formatCountryList,
+  formatDirector,
+  formatGenres,
+  formatMovieCount,
+  formatOverview,
+  formatRating,
+  formatReleaseYear,
+  formatRuntime,
+  formatWatchedDate,
+} from './utils/format.ts';
+import {
+  isInWatchlist,
+  isWatched,
+  mergeEntryMetadata,
+  needsMovieMetadata,
+  removeFromWatchlist,
+  removeWatched,
+  sortMovies,
+  withWatchlistEntry,
+  withWatchedEntry,
+} from './utils/movie.ts';
+import {
+  backgroundTrailerUrl,
+  selectBackgroundTrailer,
+  selectTrailerOptions,
+} from './utils/trailers.ts';
 
 type MoviesStatus =
   | { state: 'loading' }
@@ -84,336 +104,6 @@ type MovieDetailsStatus =
   | { state: 'ready'; movie: Movie }
   | { state: 'error'; message: string };
 
-function formatReleaseYear(releaseYear: number | null): string {
-  return releaseYear === null ? 'Unknown' : String(releaseYear);
-}
-
-function formatMovieCount(count: number): string {
-  return count === 1 ? '1 movie' : `${count} movies`;
-}
-
-function sameMovie(mediaType: MediaType | undefined, movieId: number, movie: Movie): boolean {
-  return (movie.mediaType ?? 'movie') === (mediaType ?? 'movie') && movie.id === movieId;
-}
-
-function isInWatchlist(
-  entries: WatchlistEntry[],
-  movieId: number,
-  mediaType?: MediaType,
-): boolean {
-  return entries.some((entry) => sameMovie(mediaType, movieId, entry.movie));
-}
-
-function removeFromWatchlist(
-  entries: WatchlistEntry[],
-  movieId: number,
-  mediaType?: MediaType,
-): WatchlistEntry[] {
-  return entries.filter((entry) => !sameMovie(mediaType, movieId, entry.movie));
-}
-
-function isWatched(
-  entries: WatchedEntry[],
-  movieId: number,
-  mediaType?: MediaType,
-): boolean {
-  return entries.some((entry) => sameMovie(mediaType, movieId, entry.movie));
-}
-
-function removeWatched(
-  entries: WatchedEntry[],
-  movieId: number,
-  mediaType?: MediaType,
-): WatchedEntry[] {
-  return entries.filter((entry) => !sameMovie(mediaType, movieId, entry.movie));
-}
-
-function withWatchlistEntry(entries: WatchlistEntry[], entry: WatchlistEntry): WatchlistEntry[] {
-  return [...removeFromWatchlist(entries, entry.movieId, entry.movie.mediaType), entry];
-}
-
-function withWatchedEntry(entries: WatchedEntry[], entry: WatchedEntry): WatchedEntry[] {
-  return [...removeWatched(entries, entry.movieId, entry.movie.mediaType), entry];
-}
-
-function errorMessage(error: unknown, fallback: string): string {
-  return error instanceof Error && error.message !== '' ? error.message : fallback;
-}
-
-function formatRating(rating: number | null): string {
-  if (rating === null) return 'Not rated';
-  const rounded = Math.round(rating * 10) / 10;
-  return `${rounded.toFixed(1)}/10`;
-}
-
-function formatRuntime(runtime: number | null | undefined): string | null {
-  if (runtime === null || runtime === undefined || !Number.isInteger(runtime) || runtime <= 0) {
-    return null;
-  }
-  const hours = Math.floor(runtime / 60);
-  const minutes = runtime % 60;
-  if (hours === 0) return `${minutes}m`;
-  if (minutes === 0) return `${hours}h`;
-  return `${hours}h ${minutes}m`;
-}
-
-function formatGenres(genres: string[] | undefined): string | null {
-  if (!genres || genres.length === 0) return null;
-  const cleaned = genres.map((genre) => genre.trim()).filter((genre) => genre !== '');
-  return cleaned.length > 0 ? cleaned.join(' · ') : null;
-}
-
-function formatOverview(overview: string): string {
-  const trimmed = overview.trim();
-  return trimmed === '' ? 'No overview available.' : trimmed;
-}
-
-function formatDirector(director: string | null | undefined): string {
-  const trimmed = director?.trim() ?? '';
-  return trimmed === '' ? 'Not available' : trimmed;
-}
-
-function formatCast(cast: string[] | undefined): string[] {
-  if (!cast) return [];
-  return cast.map((member) => member.trim()).filter((member) => member !== '');
-}
-
-// Year inputs are kept as text so an empty field means "no boundary". Only a
-// complete, in-range year becomes an active filter.
-function sanitizeYearInput(value: string): string {
-  return value.replace(/[^0-9]/g, '').slice(0, 4);
-}
-
-function parseFilterYear(value: string, min = MIN_FILTER_YEAR, max = MAX_FILTER_YEAR): number | null {
-  if (!/^[0-9]{4}$/.test(value)) return null;
-  const year = Number(value);
-  return year >= min && year <= max ? year : null;
-}
-
-function isYearInputValid(value: string, min: number, max: number): boolean {
-  return value === '' || parseFilterYear(value, min, max) !== null;
-}
-
-function clampRating(value: number): number {
-  return Math.min(MAX_RATING, Math.max(MIN_RATING, value));
-}
-
-function parseRatingInput(value: string): number | null {
-  const trimmed = value.trim();
-  if (trimmed === '') return null;
-  const rating = Number(trimmed);
-  return Number.isFinite(rating) ? clampRating(rating) : null;
-}
-
-function formatRatingBound(value: number): string {
-  return String(value);
-}
-
-// Cards stay readable by showing at most two countries and summarising the rest.
-function formatCountries(countries: string[] | undefined): string | null {
-  if (!countries) return null;
-
-  const cleaned = countries.map((country) => country.trim()).filter((country) => country !== '');
-  if (cleaned.length === 0) return null;
-  if (cleaned.length <= 2) return cleaned.join(', ');
-  return `${cleaned.slice(0, 2).join(', ')} +${cleaned.length - 2}`;
-}
-
-function formatCountryList(countries: string[] | undefined): string {
-  const cleaned = (countries ?? [])
-    .map((country) => country.trim())
-    .filter((country) => country !== '');
-  return cleaned.length === 0 ? 'Not available' : cleaned.join(', ');
-}
-
-function releaseSortKey(movie: Movie): string {
-  if (movie.releaseDate) return movie.releaseDate;
-  return movie.releaseYear === null ? '' : `${movie.releaseYear}-01-01`;
-}
-
-function sortMovies(movies: Movie[], sortBy: SortOption): Movie[] {
-  const sorted = [...movies];
-
-  switch (sortBy) {
-    case 'releaseDate':
-      return sorted.sort((left, right) => {
-        const leftKey = releaseSortKey(left);
-        const rightKey = releaseSortKey(right);
-        if (leftKey === rightKey) return 0;
-        if (leftKey === '') return 1;
-        if (rightKey === '') return -1;
-        return rightKey.localeCompare(leftKey);
-      });
-    case 'title':
-      return sorted.sort((left, right) => left.title.localeCompare(right.title));
-    case 'rating':
-    default:
-      // Unrated movies (rating null) go last instead of being treated as 0.
-      return sorted.sort((left, right) => (right.rating ?? -1) - (left.rating ?? -1));
-  }
-}
-
-function youtubeVideos(videos: MovieVideo[] | undefined): MovieVideo[] {
-  if (!videos) return [];
-  return videos.filter(
-    (video) => video.site.toLowerCase() === 'youtube' && video.key.trim() !== '',
-  );
-}
-
-function trailerPriority(video: MovieVideo): number {
-  if (video.type === 'Trailer') return video.official ? 0 : 1;
-  if (video.type === 'Teaser') return video.official ? 2 : 3;
-  return 99;
-}
-
-// Official trailers first, then other trailers, then teasers. Clip-style videos
-// and non-YouTube entries are ignored so unrelated videos never appear.
-function selectTrailerOptions(videos: MovieVideo[] | undefined): MovieVideo[] {
-  const seen = new Set<string>();
-
-  return youtubeVideos(videos)
-    .filter((video) => video.type === 'Trailer' || video.type === 'Teaser')
-    .sort((left, right) => trailerPriority(left) - trailerPriority(right))
-    .filter((video) => {
-      if (seen.has(video.key)) return false;
-      seen.add(video.key);
-      return true;
-    });
-}
-
-function selectBackgroundTrailer(videos: MovieVideo[] | undefined): MovieVideo | null {
-  return selectTrailerOptions(videos)[0] ?? null;
-}
-
-// Muted, looped and chrome-free embed: the trailer only runs as a background.
-function backgroundTrailerUrl(key: string): string {
-  const params = new URLSearchParams({
-    autoplay: '1',
-    mute: '1',
-    controls: '0',
-    loop: '1',
-    playlist: key,
-    playsinline: '1',
-    modestbranding: '1',
-    rel: '0',
-    iv_load_policy: '3',
-    disablekb: '1',
-    fs: '0',
-  });
-
-  return `https://www.youtube.com/embed/${key}?${params.toString()}`;
-}
-
-function usePrefersReducedMotion(): boolean {
-  const [reducedMotion, setReducedMotion] = useState(false);
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-
-    const media = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const update = () => setReducedMotion(media.matches);
-
-    update();
-    media.addEventListener('change', update);
-    return () => media.removeEventListener('change', update);
-  }, []);
-
-  return reducedMotion;
-}
-
-// Background trailers are only mounted while their section is on screen, so a
-// video never keeps playing (or downloading) after the user scrolls away.
-function useInView<T extends Element>(active = true) {
-  const ref = useRef<T | null>(null);
-  const [inView, setInView] = useState(true);
-
-  useEffect(() => {
-    if (!active) return;
-
-    const node = ref.current;
-    if (!node || typeof IntersectionObserver !== 'function') return;
-
-    const observer = new IntersectionObserver(
-      (entries) => setInView(entries[0]?.isIntersecting ?? true),
-      { threshold: 0.15 },
-    );
-    observer.observe(node);
-
-    return () => observer.disconnect();
-  }, [active]);
-
-  return { containerRef: ref, inView };
-}
-
-// Older Watchlist/Watched entries were saved before genres, runtime and
-// production countries were stored, so those entries get their metadata loaded
-// once from the API.
-function needsMovieMetadata(movie: Movie): boolean {
-  return (
-    movie.genres === undefined ||
-    movie.genres.length === 0 ||
-    movie.runtime === undefined ||
-    movie.runtime === null ||
-    movie.productionCountries === undefined
-  );
-}
-
-function mergeMovieMetadata(movie: Movie, details: Movie | null | undefined): Movie {
-  // Ignore unexpected payloads and details from the wrong catalog: movie and TV
-  // ids can overlap in stored library entries.
-  if (
-    !details ||
-    typeof details.id !== 'number' ||
-    details.id !== movie.id ||
-    (details.mediaType ?? 'movie') !== (movie.mediaType ?? 'movie')
-  ) {
-    return movie;
-  }
-
-  const genres = details.genres ?? movie.genres;
-  const runtime = details.runtime ?? movie.runtime;
-  const productionCountries = details.productionCountries ?? movie.productionCountries;
-  const director = details.director ?? movie.director;
-  const cast = details.cast ?? movie.cast;
-
-  if (
-    genres === movie.genres &&
-    runtime === movie.runtime &&
-    productionCountries === movie.productionCountries &&
-    director === movie.director &&
-    cast === movie.cast
-  ) {
-    return movie;
-  }
-
-  return { ...movie, genres, runtime, productionCountries, director, cast };
-}
-
-function mergeEntryMetadata<T extends WatchlistEntry | WatchedEntry>(
-  entries: T[],
-  details: Movie | null | undefined,
-): T[] {
-  if (!details || typeof details.id !== 'number') return entries;
-
-  let changed = false;
-
-  const next = entries.map((entry) => {
-    if (
-      entry.movieId !== details.id ||
-      (entry.movie.mediaType ?? 'movie') !== (details.mediaType ?? 'movie')
-    ) {
-      return entry;
-    }
-
-    const movie = mergeMovieMetadata(entry.movie, details);
-    if (movie === entry.movie) return entry;
-
-    changed = true;
-    return { ...entry, movie };
-  });
-
-  return changed ? next : entries;
-}
 
 function FilmIcon({ className = '' }: { className?: string }) {
   return (
@@ -1105,16 +795,6 @@ function catalogCategoryForSection(section: Section): CatalogCategory {
   if (section === 'animation') return 'animation';
   if (section === 'series') return 'series';
   return 'movies';
-}
-
-function formatWatchedDate(watchedAt: string): string {
-  const date = new Date(watchedAt);
-  if (Number.isNaN(date.getTime())) return 'Unknown date';
-  return date.toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-  });
 }
 
 function navButtonClasses(active: boolean): string {

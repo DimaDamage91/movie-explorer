@@ -1,4 +1,4 @@
-import '../env.ts';
+import '../config/env.ts';
 import type {
   CatalogCategory,
   CatalogFilters,

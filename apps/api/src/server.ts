@@ -3,9 +3,18 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express, { type Express, type Response } from 'express';
 import { registerAuthRoutes } from './auth/routes.ts';
-import { runMigrations } from './db.ts';
+import {
+  CATALOG_CATEGORIES,
+  MAX_FILTER_RATING,
+  MAX_FILTER_YEAR,
+  MAX_MOVIE_PAGE,
+  MIN_FILTER_RATING,
+  MIN_FILTER_YEAR,
+} from './config/constants.ts';
+import { packageInfoPath, webDistDir } from './config/paths.ts';
+import { runMigrations } from './db/migrate.ts';
 import { registerLibraryRoutes } from './library/routes.ts';
-import { requireTrustedOrigin } from './origin.ts';
+import { requireTrustedOrigin } from './middleware/requireTrustedOrigin.ts';
 import { movieService } from './movies/movieService.ts';
 import { TmdbApiError, TmdbConfigurationError } from './movies/tmdbMovieRepository.ts';
 import type {
@@ -14,13 +23,6 @@ import type {
   MediaType,
   MovieListResponse,
 } from './movies/types.ts';
-
-const MAX_MOVIE_PAGE = 500;
-const MIN_FILTER_YEAR = 1800;
-const MAX_FILTER_YEAR = 2100;
-const MIN_FILTER_RATING = 0;
-const MAX_FILTER_RATING = 10;
-const CATALOG_CATEGORIES: CatalogCategory[] = ['movies', 'animation', 'series'];
 
 function parseMoviePage(value: unknown): number | null {
   if (value === undefined) return 1;
@@ -93,7 +95,7 @@ interface PackageInfo {
 // Read the name and version from apps/api/package.json.
 // The relative URL works both from src/ (development) and dist/ (production build).
 const packageInfo = JSON.parse(
-  readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
+  readFileSync(packageInfoPath, 'utf8'),
 ) as PackageInfo;
 
 // The Express app is exported so tests can call it without opening a network port.
@@ -305,7 +307,7 @@ if (import.meta.main) {
   // Serve the frontend only from the production build (`npm run build`, then `npm start`
   // runs dist/server.js). `npm run dev` runs src/server.ts and leaves the frontend to Vite.
   const runningBuild = path.basename(path.dirname(fileURLToPath(import.meta.url))) === 'dist';
-  const webDist = fileURLToPath(new URL('../../web/dist', import.meta.url));
+  const webDist = webDistDir;
   if (runningBuild && existsSync(path.join(webDist, 'index.html'))) {
     serveFrontend(app, webDist);
     console.log(`Serving the frontend from ${webDist}`);

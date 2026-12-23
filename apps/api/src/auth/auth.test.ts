@@ -2,7 +2,7 @@ import request from 'supertest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { app } from '../server.ts';
 import type { Movie } from '../movies/types.ts';
-import { SESSION_COOKIE } from './routes.ts';
+import { SESSION_COOKIE } from '../config/constants.ts';
 import { createAuthStore } from './store.ts';
 import * as emailModule from './email.ts';
 import { clientIp } from './rateLimit.ts';

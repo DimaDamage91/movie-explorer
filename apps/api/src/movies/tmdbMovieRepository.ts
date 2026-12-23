@@ -1,3 +1,9 @@
+import {
+  MAX_FILTER_YEAR,
+  MAX_MOVIE_PAGE,
+  MIN_FILTER_YEAR,
+} from '../config/constants.ts';
+import { isRecord } from '../shared/utils.ts';
 import type {
   CatalogCategory,
   CatalogFilters,
@@ -14,7 +20,6 @@ const DEFAULT_BASE_URL = 'https://api.themoviedb.org/3';
 const DEFAULT_IMAGE_BASE_URL = 'https://image.tmdb.org/t/p';
 const DEFAULT_LANGUAGE = 'en-US';
 const DEFAULT_TIMEOUT_MS = 10_000;
-const MAX_TMDB_PAGE = 500;
 const POSTER_SIZE = 'w500';
 const BACKDROP_SIZE = 'w1280';
 const MAX_CAST_MEMBERS = 5;
@@ -23,10 +28,6 @@ const MAX_CAST_MEMBERS = 5;
 const GENRE_LIST_TTL_MS = 24 * 60 * 60 * 1000;
 const MOVIE_DETAILS_TTL_MS = 60 * 60 * 1000;
 const MAX_DETAILS_CONCURRENCY = 6;
-// TMDB has no release-year metadata endpoint. A fixed, broad range keeps the
-// filter independent of the current results and never samples the catalog.
-const MIN_CATALOG_YEAR = 1800;
-const MAX_CATALOG_YEAR = 2100;
 // TMDB's configuration endpoint lists every country its data can reference.
 const COUNTRY_LIST_TTL_MS = 24 * 60 * 60 * 1000;
 // TMDB's Animation genre id, used with /discover so the Animation section is
@@ -64,10 +65,6 @@ export class TmdbApiError extends Error {
     super(message, options);
     this.name = 'TmdbApiError';
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function asNonEmptyString(value: unknown): string | null {
@@ -412,7 +409,7 @@ async function mapWithConcurrency<T, R>(
 
 function normalizePage(page: number | undefined): number {
   if (page === undefined || !Number.isInteger(page) || page < 1) return 1;
-  return Math.min(page, MAX_TMDB_PAGE);
+  return Math.min(page, MAX_MOVIE_PAGE);
 }
 
 function mediaTypeForCategory(category: CatalogCategory): MediaType {
@@ -576,7 +573,7 @@ export class TmdbMovieRepository implements MovieRepository {
     // The range is generated, not sampled from pages, so it stays available
     // when a search or filter combination returns no results.
     const years: number[] = [];
-    for (let year = MAX_CATALOG_YEAR; year >= MIN_CATALOG_YEAR; year -= 1) years.push(year);
+    for (let year = MAX_FILTER_YEAR; year >= MIN_FILTER_YEAR; year -= 1) years.push(year);
     return years;
   }
 

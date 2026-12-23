@@ -1,7 +1,7 @@
 import { Router, type Express, type Response } from 'express';
 import { requireAuth } from '../auth/routes.ts';
 import type { AuthUser } from '../auth/types.ts';
-import { DatabaseNotConfiguredError } from '../db.ts';
+import { DatabaseNotConfiguredError } from '../db/pool.ts';
 import { libraryService } from './service.ts';
 import { LibraryValidationError } from './types.ts';
 import { parseMediaType, parseMovie, parseMovieId } from './validation.ts';

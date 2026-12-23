@@ -1,9 +1,6 @@
 import type { MediaType, Movie, MovieVideo } from '../movies/types.ts';
+import { isRecord } from '../shared/utils.ts';
 import { LibraryValidationError } from './types.ts';
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function requirePositiveInteger(value: unknown, field: string): number {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0) {

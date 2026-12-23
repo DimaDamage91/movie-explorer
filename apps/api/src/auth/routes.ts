@@ -1,5 +1,6 @@
 import type { Express, NextFunction, Request, Response } from 'express';
-import { DatabaseNotConfiguredError } from '../db.ts';
+import { SESSION_COOKIE } from '../config/constants.ts';
+import { DatabaseNotConfiguredError } from '../db/pool.ts';
 import {
   authService,
   ConfigurationError,
@@ -12,8 +13,6 @@ import {
 } from './service.ts';
 import { RateLimitError } from './rateLimit.ts';
 import type { AuthUser } from './types.ts';
-
-export const SESSION_COOKIE = 'movienote_session';
 
 function cookieOptions() {
   return {
