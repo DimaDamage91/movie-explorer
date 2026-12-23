@@ -1,0 +1,17 @@
+@reference "../../../index.css";
+
+.movie-card-meta {
+  @apply mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted;
+}
+
+.movie-card-meta__item {
+  @apply inline-flex items-center gap-2;
+}
+
+.movie-card-meta__dot {
+  @apply h-1 w-1 rounded-full bg-line;
+}
+
+.movie-card-meta__primary {
+  @apply font-medium text-ink;
+}

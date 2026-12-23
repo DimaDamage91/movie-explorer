@@ -1,0 +1,17 @@
+@reference "../../index.css";
+
+.empty-state {
+  @apply mt-6 flex flex-col items-center rounded-2xl border border-dashed border-line bg-card/40 px-6 py-14 text-center;
+}
+
+.empty-state__icon {
+  @apply flex h-12 w-12 items-center justify-center rounded-full border border-line bg-graphite-deep text-accent;
+}
+
+.empty-state__title {
+  @apply mt-5 text-lg font-semibold text-ink;
+}
+
+.empty-state__description {
+  @apply mt-2 max-w-md text-sm leading-6 text-muted;
+}

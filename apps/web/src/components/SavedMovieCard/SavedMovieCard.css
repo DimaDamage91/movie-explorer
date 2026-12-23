@@ -1,0 +1,57 @@
+@reference "../../index.css";
+
+.saved-card {
+  @apply flex min-w-0 flex-col overflow-hidden rounded-xl border border-line/70 bg-card shadow-card transition duration-300 hover:-translate-y-1 hover:border-accent/50 hover:shadow-glow;
+}
+
+.saved-card__open {
+  @apply flex min-w-0 flex-1 flex-col text-left;
+}
+
+.saved-card__poster-wrap {
+  @apply relative;
+}
+
+.saved-card__poster {
+  @apply aspect-[2/3];
+}
+
+.saved-card__fade {
+  @apply pointer-events-none absolute inset-0 bg-gradient-to-t from-graphite-deep/45 via-transparent to-transparent;
+}
+
+.saved-card__badges {
+  @apply absolute inset-x-2 top-2 flex justify-end sm:inset-x-3 sm:top-3;
+}
+
+.saved-card__body {
+  @apply flex min-w-0 flex-1 flex-col p-3 sm:p-4 md:p-5 lg:p-4;
+}
+
+.saved-card__title {
+  @apply text-sm leading-snug font-semibold break-words text-ink transition duration-200 sm:text-base md:text-lg lg:text-base;
+}
+
+.group:hover .saved-card__title {
+  @apply text-accent-hover;
+}
+
+.saved-card__year {
+  @apply mt-1 text-sm text-muted;
+}
+
+.saved-card__overview {
+  @apply mt-3 line-clamp-2 text-sm leading-6 text-muted;
+}
+
+.saved-card__date {
+  @apply mt-3 inline-flex w-fit items-center rounded-full border border-line/70 bg-graphite-deep/60 px-3 py-1 text-xs font-medium text-ink;
+}
+
+.saved-card__footer {
+  @apply flex flex-wrap gap-1.5 border-t border-line/70 px-3 py-2.5 sm:gap-2 sm:px-4 sm:py-3 md:px-5 md:py-4 lg:px-4 lg:py-3;
+}
+
+.saved-card__action {
+  @apply flex-1 px-2 text-xs sm:px-4 sm:text-sm;
+}

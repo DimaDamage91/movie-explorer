@@ -1,0 +1,191 @@
+@reference "tailwindcss";
+
+/* Shared visual language: buttons, badges, fields, labels and grids used by
+   more than one page or component. Component-specific rules live beside the
+   component that owns them. */
+
+.focus-ring {
+  @apply focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-graphite;
+}
+
+.visually-hidden {
+  @apply sr-only;
+}
+
+.btn-primary {
+  @apply inline-flex items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-graphite-deep transition duration-200 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50;
+}
+
+.btn-primary:hover {
+  @apply bg-accent-hover;
+}
+
+.btn-primary:focus-visible {
+  @apply outline-none ring-2 ring-accent ring-offset-2 ring-offset-graphite;
+}
+
+.btn-secondary {
+  @apply inline-flex items-center justify-center gap-2 rounded-lg border border-line bg-card px-4 py-2 text-sm font-semibold text-ink transition duration-200 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50;
+}
+
+.btn-secondary:hover {
+  @apply border-accent/60 bg-raised;
+}
+
+.btn-secondary:focus-visible {
+  @apply outline-none ring-2 ring-accent ring-offset-2 ring-offset-graphite;
+}
+
+.btn-danger {
+  @apply inline-flex items-center justify-center gap-2 rounded-lg border border-red-500/40 bg-red-500/10 px-4 py-2 text-sm font-semibold text-red-200 transition duration-200 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50;
+}
+
+.btn-danger:hover {
+  @apply bg-red-500/20;
+}
+
+.btn-danger:focus-visible {
+  @apply outline-none ring-2 ring-accent ring-offset-2 ring-offset-graphite;
+}
+
+.badge-accent {
+  @apply inline-flex max-w-full items-center rounded-full border border-accent/40 bg-accent/10 px-2 py-1 text-[0.65rem] font-semibold text-accent sm:px-3 sm:text-xs;
+}
+
+.badge-neutral {
+  @apply inline-flex max-w-full items-center rounded-full border border-line bg-graphite-deep/80 px-2 py-1 text-[0.65rem] font-semibold text-ink sm:px-3 sm:text-xs;
+}
+
+.count-pill {
+  @apply rounded-full border border-line bg-card/60 px-3 py-1 text-xs font-medium text-muted;
+}
+
+.field {
+  @apply w-full rounded-lg border border-line bg-graphite-deep/70 px-3 py-2.5 text-sm text-ink placeholder:text-muted/70 focus:border-accent focus:outline-none;
+}
+
+.field:focus-visible {
+  @apply outline-none ring-2 ring-accent ring-offset-2 ring-offset-graphite;
+}
+
+.field-label {
+  @apply flex flex-col gap-1.5 text-xs font-semibold tracking-wide text-muted uppercase;
+}
+
+.field-error {
+  @apply text-xs font-medium normal-case text-red-300;
+}
+
+.section-card {
+  @apply rounded-2xl border border-line/70 bg-card p-5 shadow-card sm:p-6;
+}
+
+.filter-group-label {
+  @apply text-[0.7rem] font-semibold tracking-[0.15em] text-muted uppercase;
+}
+
+.filter-label {
+  @apply flex flex-col gap-1 text-[0.7rem] font-semibold tracking-[0.15em] text-muted uppercase;
+}
+
+.filter-input {
+  @apply rounded-lg border border-line bg-card px-2 py-1.5 text-sm font-medium text-ink transition duration-200 hover:border-accent/50 focus:border-accent focus:outline-none;
+}
+
+.filter-input:focus-visible {
+  @apply outline-none ring-2 ring-accent ring-offset-2 ring-offset-graphite;
+}
+
+.filter-select {
+  @apply rounded-lg border border-line bg-card px-3 py-1.5 text-sm font-medium text-ink transition duration-200 hover:border-accent/50 focus:border-accent focus:outline-none;
+}
+
+.filter-select:focus-visible {
+  @apply outline-none ring-2 ring-accent ring-offset-2 ring-offset-graphite;
+}
+
+/* Native select arrows sit flush with the control edge. All dropdowns share a
+   small custom arrow inset from the right; padding, size and behaviour stay the
+   same. The arrow colour follows the muted design token. */
+.dropdown-select {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23a3a3a3' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.375rem center;
+  background-size: 0.55rem;
+}
+
+/* Phones use two readable cards per row; tablets get three roomier cards, while
+   the desktop grid and its gaps stay unchanged from 1024px upwards. */
+.movie-grid {
+  @apply mt-6 grid grid-cols-2 gap-3 sm:grid-cols-2 sm:gap-5 md:grid-cols-3 md:gap-6 lg:gap-5 xl:grid-cols-4;
+}
+
+.nav-button {
+  @apply inline-flex items-center rounded-full px-4 py-2 text-sm font-semibold whitespace-nowrap transition duration-200;
+}
+
+.nav-button:focus-visible {
+  @apply outline-none ring-2 ring-accent ring-offset-2 ring-offset-graphite;
+}
+
+.nav-button:hover {
+  @apply bg-raised text-ink;
+}
+
+.nav-button--active,
+.nav-button--active:hover {
+  @apply bg-accent text-graphite-deep shadow-glow;
+}
+
+.spinner {
+  @apply h-5 w-5 animate-spin rounded-full border-2 border-line border-t-accent;
+}
+
+.skeleton-surface {
+  @apply animate-pulse rounded bg-raised;
+}
+
+.notice {
+  @apply rounded-lg border px-3 py-2 text-sm;
+}
+
+.notice--error {
+  @apply border-red-500/30 bg-red-500/5 text-red-200;
+}
+
+.notice--success {
+  @apply border-accent/30 bg-accent/10 text-accent;
+}
+
+.link-action {
+  @apply font-semibold text-accent transition duration-200 hover:text-accent-hover;
+}
+
+.link-action:focus-visible {
+  @apply outline-none ring-2 ring-accent ring-offset-2 ring-offset-graphite;
+}
+
+.eyebrow {
+  @apply text-xs font-semibold tracking-[0.2em] uppercase;
+}
+
+.eyebrow--accent {
+  @apply text-accent;
+}
+
+.eyebrow--muted {
+  @apply text-muted;
+}
+
+.eyebrow--danger {
+  @apply text-red-300;
+}
+
+.form-stack {
+  @apply mt-6 flex flex-col gap-4;
+}
+
+.form-grid {
+  @apply grid grid-cols-1 gap-4 sm:grid-cols-2;
+}

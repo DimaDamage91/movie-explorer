@@ -1,0 +1,5 @@
+@reference "../../../index.css";
+
+.rating-badge {
+  @apply inline-flex max-w-full items-center gap-1.5 rounded-md border border-line/70 bg-graphite-deep/85 px-2 py-1 text-[0.65rem] font-semibold text-ink backdrop-blur sm:text-xs;
+}

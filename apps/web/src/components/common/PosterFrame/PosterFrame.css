@@ -1,0 +1,21 @@
+@reference "../../../index.css";
+
+.poster-frame {
+  @apply relative overflow-hidden bg-graphite-deep;
+}
+
+.poster-frame__image {
+  @apply h-full w-full object-cover brightness-105 saturate-[1.12] transition duration-500;
+}
+
+.group:hover .poster-frame__image--zoom {
+  @apply scale-[1.04] brightness-115;
+}
+
+.poster-frame__placeholder {
+  @apply flex h-full w-full items-center justify-center bg-gradient-to-br from-raised via-card to-graphite-deep px-4 text-center;
+}
+
+.poster-frame__label {
+  @apply mt-3 text-xs font-semibold tracking-[0.2em] text-muted uppercase;
+}

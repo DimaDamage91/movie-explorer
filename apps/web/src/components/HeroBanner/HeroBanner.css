@@ -1,0 +1,45 @@
+@reference "../../index.css";
+
+.hero-banner {
+  @apply relative mt-6 flex min-h-[560px] flex-col overflow-hidden rounded-2xl border border-line/70 bg-graphite-deep shadow-card sm:min-h-[700px] lg:min-h-[760px];
+}
+
+.hero-banner__backdrop {
+  @apply absolute inset-0 h-full w-full object-cover opacity-75 saturate-[1.1];
+}
+
+.hero-banner__poster {
+  @apply absolute inset-0 h-full w-full scale-110 object-cover opacity-60 blur-sm;
+}
+
+.hero-banner__glow {
+  @apply absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(249,115,22,0.28),transparent_60%)];
+}
+
+.hero-banner__gradient-left {
+  @apply absolute inset-0 bg-gradient-to-r from-graphite-deep/85 via-graphite-deep/35 to-transparent;
+}
+
+.hero-banner__gradient-bottom {
+  @apply absolute inset-0 bg-gradient-to-t from-graphite-deep/95 via-graphite-deep/15 to-transparent;
+}
+
+.hero-banner__content {
+  @apply relative mt-auto flex w-full max-w-3xl flex-col items-start gap-4 p-6 sm:p-10;
+}
+
+.hero-banner__eyebrow {
+  @apply inline-flex items-center rounded-full border border-accent/40 bg-accent/10 px-3 py-1 text-xs font-semibold tracking-[0.2em] text-accent uppercase;
+}
+
+.hero-banner__title {
+  @apply text-3xl leading-tight font-bold tracking-tight text-ink sm:text-4xl lg:text-5xl;
+}
+
+.hero-banner__overview {
+  @apply max-w-xl text-sm leading-6 text-muted sm:text-base;
+}
+
+.hero-banner__cta {
+  @apply mt-1;
+}

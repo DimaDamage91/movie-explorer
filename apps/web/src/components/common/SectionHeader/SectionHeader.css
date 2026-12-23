@@ -1,0 +1,25 @@
+@reference "../../../index.css";
+
+.section-heading {
+  @apply flex flex-wrap items-end justify-between gap-3;
+}
+
+.section-heading__text {
+  @apply font-semibold tracking-tight text-ink;
+}
+
+.section-heading__text--home {
+  @apply text-xl;
+}
+
+.section-heading__text--catalog {
+  @apply text-2xl;
+}
+
+.section-heading__text--library {
+  @apply text-xl sm:text-2xl;
+}
+
+.section-heading__subtitle {
+  @apply mt-1 text-sm text-muted;
+}

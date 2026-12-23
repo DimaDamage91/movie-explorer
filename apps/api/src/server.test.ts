@@ -1,12 +1,12 @@
 import request from 'supertest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { app } from './server.ts';
-import { movieService } from './movies/movieService.ts';
+import { movieService } from './features/movies/service.ts';
 import {
   TmdbApiError,
   TmdbConfigurationError,
-} from './movies/tmdbMovieRepository.ts';
-import type { Movie, MoviePage } from './movies/types.ts';
+} from './features/movies/repositories/tmdbMovieRepository.ts';
+import type { Movie, MoviePage } from './features/movies/types.ts';
 
 const sampleMovie: Movie = {
   id: 155,

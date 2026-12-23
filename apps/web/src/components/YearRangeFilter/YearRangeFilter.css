@@ -1,0 +1,25 @@
+@reference "../../index.css";
+
+.year-filter {
+  @apply flex min-w-0 flex-col gap-1;
+}
+
+.year-filter__grid {
+  @apply grid grid-cols-2 gap-2;
+}
+
+.year-filter__side {
+  @apply flex min-w-0 items-center gap-2;
+}
+
+.year-filter__label {
+  @apply shrink-0 text-xs font-medium text-muted;
+}
+
+.year-filter__input {
+  @apply h-10 w-full min-w-0;
+}
+
+.year-filter__error {
+  @apply text-[0.65rem] font-medium text-red-300;
+}

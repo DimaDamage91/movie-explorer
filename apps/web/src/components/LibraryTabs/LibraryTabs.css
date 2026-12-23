@@ -1,0 +1,9 @@
+@reference "../../index.css";
+
+.library-tabs {
+  @apply mb-5 grid grid-cols-3 gap-1.5 lg:hidden md:mb-6;
+}
+
+.library-tabs__button {
+  @apply min-w-0 justify-center px-1.5 text-[0.7rem] sm:text-xs;
+}

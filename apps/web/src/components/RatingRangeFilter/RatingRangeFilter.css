@@ -1,0 +1,100 @@
+@reference "../../index.css";
+
+.rating-filter {
+  @apply flex min-w-0 flex-col gap-1 md:flex-1;
+}
+
+.rating-filter__note {
+  @apply tracking-normal normal-case;
+}
+
+.rating-filter__controls {
+  @apply flex flex-col gap-3 sm:flex-row sm:items-center;
+}
+
+.rating-filter__numbers {
+  @apply flex items-center gap-2;
+}
+
+.rating-filter__input {
+  @apply h-10 w-20;
+}
+
+.rating-filter__separator {
+  @apply text-xs text-muted;
+}
+
+.rating-filter__bounds {
+  @apply min-w-12 text-xs font-semibold text-muted;
+}
+
+.rating-filter__slider {
+  @apply relative h-10 w-full min-w-0 sm:max-w-sm md:max-w-md;
+}
+
+.rating-filter__track,
+.rating-filter__fill {
+  @apply absolute top-1/2 h-1 -translate-y-1/2 rounded-full;
+}
+
+.rating-filter__track {
+  @apply inset-x-0 bg-line;
+}
+
+.rating-filter__fill {
+  @apply bg-accent;
+}
+
+/* Two transparent range inputs share one track to form a dual-handle slider.
+   Only the thumbs receive pointer events, so both handles stay draggable. */
+.rating-range-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 1.25rem;
+  appearance: none;
+  background: transparent;
+  pointer-events: none;
+}
+
+.rating-range-input::-webkit-slider-runnable-track {
+  height: 0.25rem;
+  background: transparent;
+}
+
+.rating-range-input::-webkit-slider-thumb {
+  pointer-events: auto;
+  width: 0.9rem;
+  height: 0.9rem;
+  margin-top: -0.33rem;
+  appearance: none;
+  cursor: pointer;
+  border: 2px solid var(--color-graphite-deep);
+  border-radius: 9999px;
+  background: var(--color-accent);
+}
+
+.rating-range-input::-moz-range-track {
+  height: 0.25rem;
+  background: transparent;
+}
+
+.rating-range-input::-moz-range-thumb {
+  pointer-events: auto;
+  width: 0.9rem;
+  height: 0.9rem;
+  cursor: pointer;
+  border: 2px solid var(--color-graphite-deep);
+  border-radius: 9999px;
+  background: var(--color-accent);
+}
+
+.rating-range-input:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid var(--color-accent-hover);
+  outline-offset: 2px;
+}
+
+.rating-range-input:focus-visible::-moz-range-thumb {
+  outline: 2px solid var(--color-accent-hover);
+  outline-offset: 2px;
+}

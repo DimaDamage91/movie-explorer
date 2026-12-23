@@ -1,4 +1,4 @@
-import type { CatalogCategory } from '../movies/types.ts';
+import type { CatalogCategory } from '../features/movies/types.ts';
 
 export const SESSION_COOKIE = 'movienote_session';
 

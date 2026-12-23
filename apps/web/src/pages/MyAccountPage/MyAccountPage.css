@@ -1,0 +1,93 @@
+@reference "../../index.css";
+
+.my-account-page {
+  @apply mx-auto max-w-4xl;
+}
+
+.my-account-page__back {
+  @apply inline-flex items-center gap-2;
+}
+
+.my-account-page__back-icon {
+  @apply h-4 w-4;
+}
+
+.my-account-page__header {
+  @apply mt-6 flex items-start gap-4;
+}
+
+.my-account-page__avatar {
+  @apply flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-full border border-line/70 bg-raised text-base font-semibold text-ink;
+}
+
+.my-account-page__avatar-image {
+  @apply h-full w-full object-cover;
+}
+
+.my-account-page__name {
+  @apply mt-2 text-2xl font-bold tracking-tight text-ink sm:text-3xl;
+}
+
+.my-account-page__subtitle {
+  @apply mt-1 text-sm text-muted;
+}
+
+.my-account-page__sections {
+  @apply mt-8 grid gap-5 lg:grid-cols-2;
+}
+
+.my-account-page__section-title {
+  @apply mt-2 text-lg font-semibold text-ink;
+}
+
+.my-account-page__photo-row {
+  @apply mt-5 flex items-center gap-4;
+}
+
+.my-account-page__photo {
+  @apply flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-full border border-line/70 bg-graphite-deep text-xl font-semibold text-ink;
+}
+
+.my-account-page__photo-image {
+  @apply h-full w-full object-cover;
+}
+
+.my-account-page__photo-actions {
+  @apply flex flex-wrap gap-2;
+}
+
+.my-account-page__file-input {
+  @apply hidden;
+}
+
+.my-account-page__notices {
+  @apply mt-4 space-y-2;
+}
+
+.my-account-page__form {
+  @apply mt-5 flex flex-col gap-4;
+}
+
+.my-account-page__email {
+  @apply font-medium text-ink;
+}
+
+.my-account-page__stack {
+  @apply mt-5 flex flex-col gap-4;
+}
+
+.my-account-page__delete-section {
+  @apply mt-5 border-red-500/20;
+}
+
+.my-account-page__confirm-notice {
+  @apply mt-4;
+}
+
+.my-account-page__error-wrap {
+  @apply mt-4;
+}
+
+.my-account-page__actions {
+  @apply mt-5 flex flex-wrap gap-2;
+}

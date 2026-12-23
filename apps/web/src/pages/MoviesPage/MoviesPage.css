@@ -1,0 +1,53 @@
+@reference "../../index.css";
+
+.movies-page__title {
+  @apply text-2xl font-bold tracking-tight text-ink sm:text-3xl;
+}
+
+.movies-page__section {
+  @apply mt-9;
+}
+
+.movies-page__section--home {
+  @apply mt-12;
+}
+
+.movies-page__loading {
+  @apply mt-6 flex items-center gap-3 rounded-xl border border-line/70 bg-card/60 px-5 py-4;
+}
+
+.movies-page__loading-title {
+  @apply text-base font-medium text-ink;
+}
+
+.movies-page__loading-subtitle {
+  @apply text-sm text-muted;
+}
+
+.movies-page__error {
+  @apply mt-6 rounded-xl border border-red-500/30 bg-red-500/5 p-6 sm:p-8;
+}
+
+.movies-page__error-title {
+  @apply text-lg font-semibold text-red-200;
+}
+
+.movies-page__error-detail {
+  @apply mt-2 text-sm text-red-100/80;
+}
+
+.movies-page__error-reason {
+  @apply mt-2 text-xs text-red-100/70;
+}
+
+.movies-page__retry {
+  @apply mt-5;
+}
+
+.movies-page__pagination {
+  @apply mt-10 flex flex-wrap items-center justify-center gap-3;
+}
+
+.movies-page__page-indicator {
+  @apply px-4 py-2 text-sm;
+}

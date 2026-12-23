@@ -1,0 +1,53 @@
+@reference "../../index.css";
+
+.movie-card {
+  @apply flex min-w-0 flex-col overflow-hidden rounded-xl border border-line/70 bg-card shadow-card transition duration-300 hover:-translate-y-1 hover:border-accent/50 hover:shadow-glow;
+}
+
+.movie-card__open {
+  @apply flex min-w-0 flex-1 flex-col text-left;
+}
+
+.movie-card__poster-wrap {
+  @apply relative;
+}
+
+.movie-card__poster {
+  @apply aspect-[2/3];
+}
+
+.movie-card__fade {
+  @apply pointer-events-none absolute inset-0 bg-gradient-to-t from-graphite-deep/45 via-transparent to-transparent;
+}
+
+.movie-card__badges {
+  @apply absolute inset-x-2 top-2 flex items-start justify-between gap-1 sm:inset-x-3 sm:top-3 sm:gap-2;
+}
+
+.movie-card__badge-stack {
+  @apply flex flex-col items-end gap-2;
+}
+
+.movie-card__body {
+  @apply flex min-w-0 flex-1 flex-col p-3 sm:p-4 md:p-5 lg:p-4;
+}
+
+.movie-card__title {
+  @apply text-sm leading-snug font-semibold break-words text-ink transition duration-200 sm:text-base md:text-lg lg:text-base;
+}
+
+.group:hover .movie-card__title {
+  @apply text-accent-hover;
+}
+
+.movie-card__year {
+  @apply mt-1 text-sm text-muted;
+}
+
+.movie-card__footer {
+  @apply border-t border-line/70 px-3 py-2.5 sm:px-4 sm:py-3 md:px-5 md:py-4 lg:px-4 lg:py-3;
+}
+
+.movie-card__action {
+  @apply w-full px-2 text-xs sm:px-4 sm:text-sm;
+}

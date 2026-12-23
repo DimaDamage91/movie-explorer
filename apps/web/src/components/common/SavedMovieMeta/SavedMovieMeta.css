@@ -1,0 +1,17 @@
+@reference "../../../index.css";
+
+.saved-movie-meta {
+  @apply mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted;
+}
+
+.saved-movie-meta__item {
+  @apply inline-flex items-center gap-2;
+}
+
+.saved-movie-meta__dot {
+  @apply h-1 w-1 rounded-full bg-line;
+}
+
+.saved-movie-meta__primary {
+  @apply font-semibold text-accent;
+}

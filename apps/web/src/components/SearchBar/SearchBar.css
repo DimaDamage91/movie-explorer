@@ -1,0 +1,21 @@
+@reference "../../index.css";
+
+.search-bar {
+  @apply relative shrink-0;
+}
+
+.search-bar--mobile {
+  @apply w-40 sm:w-44;
+}
+
+.search-bar--desktop {
+  @apply w-52 xl:w-56;
+}
+
+.search-bar__input {
+  @apply w-full rounded-full border border-line bg-card/80 py-2 pr-4 pl-10 text-sm text-ink placeholder:text-muted/70 focus:border-accent focus:outline-none;
+}
+
+.search-bar__input:focus-visible {
+  @apply outline-none ring-2 ring-accent/50 ring-offset-2 ring-offset-graphite;
+}

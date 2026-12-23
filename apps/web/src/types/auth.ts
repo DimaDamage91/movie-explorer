@@ -18,3 +18,6 @@ export interface LoginInput {
   email: string;
   password: string;
 }
+
+export type AuthMode = 'signin' | 'signup' | 'forgot';
+export type ConfirmEmailKind = 'verification' | 'change';

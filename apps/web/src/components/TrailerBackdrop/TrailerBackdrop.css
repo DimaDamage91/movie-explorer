@@ -1,0 +1,9 @@
+@reference "../../index.css";
+
+.trailer-backdrop {
+  @apply pointer-events-none absolute inset-0 overflow-hidden;
+}
+
+.trailer-backdrop__iframe {
+  @apply absolute top-1/2 left-1/2 h-[56.25vw] w-[177.78vh] min-h-full min-w-full -translate-x-1/2 -translate-y-1/2 border-0 brightness-115 saturate-[1.1] contrast-[1.04];
+}

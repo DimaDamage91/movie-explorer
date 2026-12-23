@@ -1,0 +1,13 @@
+@reference "../../../index.css";
+
+.cast-list__empty {
+  @apply mt-3 text-base text-muted;
+}
+
+.cast-list {
+  @apply mt-3 flex flex-wrap gap-2;
+}
+
+.cast-list__item {
+  @apply rounded-full border border-line bg-graphite-deep/70 px-3 py-1 text-sm text-ink;
+}

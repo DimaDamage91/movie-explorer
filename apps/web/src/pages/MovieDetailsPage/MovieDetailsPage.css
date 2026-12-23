@@ -1,0 +1,73 @@
+@reference "../../index.css";
+
+.movie-details-page__back {
+  @apply inline-flex items-center gap-2;
+}
+
+.movie-details-page__back-icon {
+  @apply h-4 w-4;
+}
+
+.movie-details-page__loading {
+  @apply mt-6 rounded-2xl border border-line/70 bg-card p-6 shadow-card sm:p-8;
+}
+
+.movie-details-page__loading-row {
+  @apply flex items-center gap-3;
+}
+
+.movie-details-page__loading-title {
+  @apply text-lg font-medium text-ink;
+}
+
+.movie-details-page__loading-subtitle {
+  @apply mt-1 text-sm text-muted;
+}
+
+.movie-details-page__skeleton-grid {
+  @apply mt-6 grid gap-6 md:grid-cols-[220px_1fr];
+}
+
+.movie-details-page__skeleton-poster {
+  @apply aspect-[2/3] w-40 rounded-xl sm:w-48 md:w-full;
+}
+
+.movie-details-page__skeleton-lines {
+  @apply space-y-4;
+}
+
+.movie-details-page__skeleton-line {
+  @apply h-4 w-24 animate-pulse rounded bg-raised;
+}
+
+.movie-details-page__skeleton-line--short {
+  @apply h-8 w-2/3;
+}
+
+.movie-details-page__skeleton-line--wide {
+  @apply w-full;
+}
+
+.movie-details-page__skeleton-line--medium {
+  @apply h-24 w-1/2;
+}
+
+.movie-details-page__error {
+  @apply mt-6 rounded-2xl border border-red-500/30 bg-red-500/5 p-6 sm:p-8;
+}
+
+.movie-details-page__error-title {
+  @apply text-lg font-semibold text-red-200;
+}
+
+.movie-details-page__error-detail {
+  @apply mt-2 text-sm text-red-100/80;
+}
+
+.movie-details-page__error-reason {
+  @apply mt-2 text-xs text-red-100/70;
+}
+
+.movie-details-page__error-actions {
+  @apply mt-5 flex flex-wrap gap-3;
+}

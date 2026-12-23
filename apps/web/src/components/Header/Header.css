@@ -1,0 +1,57 @@
+@reference "../../index.css";
+
+.site-header {
+  @apply sticky top-0 z-40 border-b border-line/70 bg-graphite-deep/85 backdrop-blur-md;
+}
+
+.site-header__container {
+  @apply mx-auto max-w-7xl px-4 py-4 sm:px-6;
+}
+
+.site-header__row {
+  @apply flex items-center justify-between gap-4;
+}
+
+.brand {
+  @apply flex w-fit items-center gap-3 rounded-lg;
+}
+
+.brand__tile {
+  @apply flex h-9 w-9 items-center justify-center rounded-lg bg-accent text-graphite-deep shadow-glow;
+}
+
+.brand__name {
+  @apply text-lg font-bold tracking-tight text-ink;
+}
+
+.main-nav {
+  @apply hidden items-center gap-1 rounded-full border border-line/70 bg-card/60 p-1 lg:flex;
+}
+
+.header-actions {
+  @apply flex items-center gap-3;
+}
+
+.header-auth-controls {
+  @apply flex shrink-0 items-center gap-3;
+}
+
+.account-button {
+  @apply flex flex-col items-center gap-1 rounded-lg px-1 py-1;
+}
+
+.account-button__greeting {
+  @apply max-w-[7rem] truncate text-[0.7rem] font-medium leading-none text-muted;
+}
+
+.header-auth-button {
+  @apply shrink-0 px-3 py-1.5 text-xs;
+}
+
+.header-mobile-row {
+  @apply mt-4 flex items-center justify-between gap-3 lg:hidden;
+}
+
+.filters-toggle {
+  @apply h-10 shrink-0 px-3;
+}

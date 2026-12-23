@@ -1,0 +1,61 @@
+@reference "../../index.css";
+
+.auth-page {
+  @apply mx-auto mt-6 max-w-md rounded-2xl border border-line/70 bg-card p-6 shadow-card sm:p-8;
+}
+
+.auth-page__back {
+  @apply inline-flex items-center gap-2;
+}
+
+.auth-page__back-icon {
+  @apply h-4 w-4;
+}
+
+.auth-page__heading {
+  @apply mt-6 text-2xl font-bold tracking-tight text-ink;
+}
+
+.auth-page__subtitle {
+  @apply mt-2 text-sm text-muted;
+}
+
+.auth-page__stack {
+  @apply mt-6 flex flex-col gap-4;
+}
+
+.auth-page__hint {
+  @apply text-sm text-muted;
+}
+
+.auth-page__email {
+  @apply font-medium text-ink;
+}
+
+.auth-page__actions {
+  @apply flex flex-wrap gap-2;
+}
+
+.auth-page__form {
+  @apply mt-6 flex flex-col gap-4;
+}
+
+.auth-page__password-field {
+  @apply flex flex-col gap-1.5;
+}
+
+.auth-page__password-head {
+  @apply flex items-center justify-between gap-3;
+}
+
+.auth-page__password-label {
+  @apply text-xs font-semibold tracking-wide text-muted uppercase;
+}
+
+.auth-page__forgot-link {
+  @apply text-xs;
+}
+
+.auth-page__switch {
+  @apply mt-5 text-sm text-muted;
+}
