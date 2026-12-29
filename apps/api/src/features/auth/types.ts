@@ -1,11 +1,6 @@
-export interface AuthUser {
-  id: number;
-  firstName: string;
-  lastName: string;
-  email: string;
-  emailVerified: boolean;
-  avatarDataUrl: string | null;
-}
+import type { AuthUser } from '../../contracts/auth.ts';
+
+export type { AuthUser } from '../../contracts/auth.ts';
 
 export interface StoredUser extends AuthUser {
   passwordHash: string;

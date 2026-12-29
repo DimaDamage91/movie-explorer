@@ -1,6 +1,6 @@
 import type { QueryResultRow } from 'pg';
 import { query } from '../../../db/pool.ts';
-import type { MediaType } from '../../movies/types.ts';
+import type { MediaType, Movie } from '../../movies/types.ts';
 import type {
   HistoryEntry,
   LibraryData,
@@ -13,7 +13,8 @@ interface EntryRow extends QueryResultRow {
   media_type: MediaType;
   movie_id: string | number;
   state: 'watchlist' | 'watched';
-  movie: unknown;
+  // DB JSON boundary is typed here so existing saved rows load unchanged.
+  movie: Movie;
   added_at: Date | string;
   watched_at: Date | string | null;
 }
@@ -21,7 +22,8 @@ interface EntryRow extends QueryResultRow {
 interface HistoryRow extends QueryResultRow {
   media_type: MediaType;
   movie_id: string | number;
-  movie: unknown;
+  // DB JSON boundary is typed here so existing saved rows load unchanged.
+  movie: Movie;
   viewed_at: Date | string;
 }
 
@@ -29,8 +31,8 @@ function iso(value: Date | string): string {
   return new Date(value).toISOString();
 }
 
-function movieFrom(row: EntryRow | HistoryRow) {
-  return row.movie as WatchlistEntry['movie'];
+function movieFrom(row: EntryRow | HistoryRow): Movie {
+  return row.movie;
 }
 
 export class PostgresLibraryStore implements LibraryStore {

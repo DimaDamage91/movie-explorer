@@ -1,6 +1,13 @@
-import { apiRequest, readApiErrorBody } from './client.ts';
+import { apiRequest, readApiErrorBody, readJson } from './client.ts';
 import { RESET_MESSAGE, RESEND_MESSAGE, VERIFICATION_REQUIRED_MESSAGE } from '../constants/messages.ts';
-import type { AuthUser, LoginInput, RegistrationInput } from '../types/auth.ts';
+import type {
+  AuthResponse,
+  AuthUser,
+  LoginInput,
+  MessageResponse,
+  RegistrationInput,
+  RegistrationResponse,
+} from '../types/auth.ts';
 
 export class AuthError extends Error {
   readonly code?: string;
@@ -22,8 +29,9 @@ async function readError(response: Response, fallback: string): Promise<AuthErro
 
 async function readUser(response: Response, fallback: string): Promise<AuthUser> {
   if (!response.ok) throw await readError(response, fallback);
-  const data = (await response.json()) as { user?: AuthUser };
-  if (!data.user || typeof data.user.id !== 'number') {
+  // Own API response: typed by shared contract (single boundary assertion in client helpers).
+  const data = await readJson<AuthResponse>(response);
+  if (!data.user) {
     throw new AuthError('The server returned an unexpected account response');
   }
   return data.user;
@@ -31,8 +39,8 @@ async function readUser(response: Response, fallback: string): Promise<AuthUser>
 
 async function readMessage(response: Response, fallback: string): Promise<string> {
   if (!response.ok) throw await readError(response, fallback);
-  const data = (await response.json()) as { message?: unknown };
-  return typeof data.message === 'string' && data.message !== '' ? data.message : fallback;
+  const data = await readJson<MessageResponse>(response);
+  return data.message || fallback;
 }
 
 export async function registerUser(input: RegistrationInput): Promise<string> {
@@ -40,7 +48,9 @@ export async function registerUser(input: RegistrationInput): Promise<string> {
     method: 'POST',
     body: JSON.stringify(input),
   });
-  return readMessage(response, VERIFICATION_REQUIRED_MESSAGE);
+  if (!response.ok) throw await readError(response, 'Could not create the account');
+  const data = await readJson<RegistrationResponse>(response);
+  return data.message || VERIFICATION_REQUIRED_MESSAGE;
 }
 
 export async function loginUser(input: LoginInput): Promise<AuthUser> {

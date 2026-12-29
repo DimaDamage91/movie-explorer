@@ -7,6 +7,14 @@ import type { useCatalog } from '../../hooks/useCatalog.ts';
 import type { CatalogCategory } from '../../types/movie.ts';
 import './FiltersPanel.css';
 
+function isCatalogCategory(value: string): value is CatalogCategory {
+  return value === 'movies' || value === 'animation' || value === 'series';
+}
+
+function isSortOption(value: string): value is SortOption {
+  return value === 'rating' || value === 'releaseDate' || value === 'title';
+}
+
 type FiltersPanelProps = {
   catalog: ReturnType<typeof useCatalog>;
   onSelectCatalogType: (category: CatalogCategory) => void;
@@ -94,7 +102,10 @@ export default function FiltersPanel({
             <select
               id="content-type"
               value={catalogCategory}
-              onChange={(event) => onSelectCatalogType(event.target.value as CatalogCategory)}
+              onChange={(event) => {
+                const value = event.target.value;
+                if (isCatalogCategory(value)) onSelectCatalogType(value);
+              }}
               className="filter-select dropdown-select filter-panel__type-select"
             >
               <option value="movies">Movies</option>
@@ -170,7 +181,10 @@ export default function FiltersPanel({
               <select
                 id="sort-by"
                 value={sortBy}
-                onChange={(event) => onSortByChange(event.target.value as SortOption)}
+                onChange={(event) => {
+                  const value = event.target.value;
+                  if (isSortOption(value)) onSortByChange(value);
+                }}
                 className="filter-select dropdown-select filter-panel__control"
               >
                 <option value="rating">Rating (highest first)</option>

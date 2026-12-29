@@ -14,9 +14,25 @@ interface PackageInfo {
   version: string;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null;
+}
+
+function isPackageInfo(value: unknown): value is PackageInfo {
+  return (
+    isRecord(value) &&
+    typeof value.name === 'string' &&
+    typeof value.version === 'string'
+  );
+}
+
 // Read the name and version from apps/api/package.json.
 // The relative URL works both from src/ (development) and dist/ (production build).
-const packageInfo = JSON.parse(readFileSync(packageInfoPath, 'utf8')) as PackageInfo;
+const packageInfoValue: unknown = JSON.parse(readFileSync(packageInfoPath, 'utf8'));
+if (!isPackageInfo(packageInfoValue)) {
+  throw new Error('Invalid apps/api/package.json: expected name and version');
+}
+const packageInfo = packageInfoValue;
 
 // The Express app is exported so tests can call it without opening a network port.
 export const app = express();

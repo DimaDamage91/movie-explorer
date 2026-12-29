@@ -1,23 +1,12 @@
-export interface AuthUser {
-  id: number;
-  firstName: string;
-  lastName: string;
-  email: string;
-  emailVerified: boolean;
-  avatarDataUrl: string | null;
-}
+export type {
+  AuthResponse,
+  AuthUser,
+  LoginInput,
+  RegistrationInput,
+  RegistrationResponse,
+} from '../../../api/src/contracts/auth.ts';
 
-export interface RegistrationInput {
-  firstName: string;
-  lastName: string;
-  email: string;
-  password: string;
-}
-
-export interface LoginInput {
-  email: string;
-  password: string;
-}
+export type { MessageResponse } from '../../../api/src/contracts/common.ts';
 
 export type AuthMode = 'signin' | 'signup' | 'forgot';
 export type ConfirmEmailKind = 'verification' | 'change';

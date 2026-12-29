@@ -770,7 +770,8 @@ export class TmdbMovieRepository implements MovieRepository {
     }
 
     try {
-      return (await response.json()) as unknown;
+      const data: unknown = await response.json();
+      return data;
     } catch {
       throw new TmdbApiError('TMDB returned an invalid response.');
     }

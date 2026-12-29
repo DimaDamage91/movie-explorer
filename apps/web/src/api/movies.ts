@@ -2,27 +2,20 @@ import { fetchJson } from './client.ts';
 import type {
   CatalogCategory,
   CatalogQuery,
-  CountryOption,
-  GenreOption,
+  CountriesResponse,
+  GenresResponse,
   MediaType,
   Movie,
+  MovieDetailsResponse,
+  MovieListResponse,
   MoviePage,
-  VersionInfo,
+  VersionResponse,
+  YearsResponse,
 } from '../types/movie.ts';
 
-interface MovieListResponse {
-  movies: Movie[];
-  page?: number;
-  totalPages?: number;
-}
-
-interface MovieDetailsResponse {
-  movie: Movie;
-}
-
-export async function fetchVersion(signal?: AbortSignal): Promise<VersionInfo> {
+export async function fetchVersion(signal?: AbortSignal): Promise<VersionResponse> {
   // A relative URL: in development Vite forwards /api/* to the Express server.
-  return fetchJson<VersionInfo>('/api/version', signal);
+  return fetchJson<VersionResponse>('/api/version', signal);
 }
 
 // The backend owns filtering and pagination: every active filter is applied by
@@ -66,45 +59,17 @@ export async function fetchMovieDetails(
 export async function fetchGenres(
   category: CatalogCategory = 'movies',
   signal?: AbortSignal,
-): Promise<GenreOption[]> {
+) {
   const query = category === 'movies' ? '' : `?category=${category}`;
-  const data = await fetchJson<{ genres?: unknown }>(`/api/movies/genres${query}`, signal);
-  if (!Array.isArray(data.genres)) return [];
-
-  return data.genres.flatMap((genre): GenreOption[] => {
-    if (typeof genre !== 'object' || genre === null) return [];
-    const candidate = genre as { id?: unknown; name?: unknown };
-    if (
-      typeof candidate.id !== 'number' ||
-      !Number.isInteger(candidate.id) ||
-      typeof candidate.name !== 'string' ||
-      candidate.name.trim() === ''
-    ) {
-      return [];
-    }
-    return [{ id: candidate.id, name: candidate.name }];
-  });
+  const data = await fetchJson<GenresResponse>(`/api/movies/genres${query}`, signal);
+  return data.genres;
 }
 
 // Every country TMDB knows about, with the ISO code Discover expects. The
 // backend caches the configuration response, so the list is page-independent.
-export async function fetchCountries(signal?: AbortSignal): Promise<CountryOption[]> {
-  const data = await fetchJson<{ countries?: unknown }>('/api/movies/countries', signal);
-  if (!Array.isArray(data.countries)) return [];
-
-  return data.countries.flatMap((country): CountryOption[] => {
-    if (typeof country !== 'object' || country === null) return [];
-    const candidate = country as { code?: unknown; name?: unknown };
-    if (
-      typeof candidate.code !== 'string' ||
-      !/^[A-Za-z]{2}$/.test(candidate.code) ||
-      typeof candidate.name !== 'string' ||
-      candidate.name.trim() === ''
-    ) {
-      return [];
-    }
-    return [{ code: candidate.code.toUpperCase(), name: candidate.name }];
-  });
+export async function fetchCountries(signal?: AbortSignal) {
+  const data = await fetchJson<CountriesResponse>('/api/movies/countries', signal);
+  return data.countries;
 }
 
 // The full supported release-year range. It is metadata, not a sample of the
@@ -112,12 +77,8 @@ export async function fetchCountries(signal?: AbortSignal): Promise<CountryOptio
 export async function fetchReleaseYears(
   category: CatalogCategory = 'movies',
   signal?: AbortSignal,
-): Promise<number[]> {
+) {
   const query = category === 'movies' ? '' : `?category=${category}`;
-  const data = await fetchJson<{ years?: unknown }>(`/api/movies/years${query}`, signal);
-  if (!Array.isArray(data.years)) return [];
-
-  return data.years.filter(
-    (year): year is number => typeof year === 'number' && Number.isInteger(year),
-  );
+  const data = await fetchJson<YearsResponse>(`/api/movies/years${query}`, signal);
+  return data.years;
 }

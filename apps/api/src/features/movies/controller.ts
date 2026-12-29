@@ -14,7 +14,8 @@ export async function listMovies(request: Request, response: Response): Promise<
   const search = parseSearch(request.query.search);
   const page = parseMoviePage(request.query.page);
   const category = parseCatalogCategory(request.query.category);
-  const filters = parseCatalogFilters(request.query as Record<string, unknown>);
+  const query: Record<string, unknown> = { ...request.query };
+  const filters = parseCatalogFilters(query);
   const moviePage = await movieService.listMovies(search, page, category, filters);
   const body: MovieListResponse = {
     movies: moviePage.movies,

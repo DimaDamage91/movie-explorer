@@ -170,8 +170,8 @@ export function useCatalog({
     const controller = new AbortController();
 
     Promise.all([
-      fetchGenres(catalogCategory, controller.signal).catch(() => [] as GenreOption[]),
-      fetchReleaseYears(catalogCategory, controller.signal).catch(() => [] as number[]),
+      fetchGenres(catalogCategory, controller.signal).catch((): GenreOption[] => []),
+      fetchReleaseYears(catalogCategory, controller.signal).catch((): number[] => []),
     ]).then(([genres, years]) => {
       if (controller.signal.aborted) return;
 

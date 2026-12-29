@@ -1,4 +1,4 @@
-import { apiRequest, readApiErrorBody } from './client.ts';
+import { apiRequest, readApiErrorBody, readJson } from './client.ts';
 import type { MediaType, Movie } from '../types/movie.ts';
 import type { LibraryData, WatchlistEntry, WatchedEntry } from '../types/library.ts';
 
@@ -21,10 +21,12 @@ function mediaTypeOf(movie: Movie): MediaType {
   return movie.mediaType ?? 'movie';
 }
 
+// Own API responses: shared contracts are the source of truth; the single
+// documented assertion boundary lives in fetchJson/read helpers.
 export async function fetchLibrary(signal?: AbortSignal): Promise<LibraryData> {
   const response = await apiRequest('/api/library', { signal });
   if (!response.ok) throw await readError(response, 'Could not load your library');
-  return (await response.json()) as LibraryData;
+  return readJson<LibraryData>(response);
 }
 
 export async function addLibraryWatchlist(movie: Movie): Promise<WatchlistEntry> {
@@ -33,7 +35,7 @@ export async function addLibraryWatchlist(movie: Movie): Promise<WatchlistEntry>
     body: JSON.stringify({ movie }),
   });
   if (!response.ok) throw await readError(response, 'Could not add the movie to your Watchlist');
-  return (await response.json()) as WatchlistEntry;
+  return readJson<WatchlistEntry>(response);
 }
 
 export async function removeLibraryWatchlist(movie: Movie): Promise<void> {
@@ -50,7 +52,7 @@ export async function markLibraryWatched(movie: Movie): Promise<WatchedEntry> {
     body: JSON.stringify({ movie }),
   });
   if (!response.ok) throw await readError(response, 'Could not mark the movie as watched');
-  return (await response.json()) as WatchedEntry;
+  return readJson<WatchedEntry>(response);
 }
 
 export async function removeLibraryWatched(movie: Movie): Promise<void> {

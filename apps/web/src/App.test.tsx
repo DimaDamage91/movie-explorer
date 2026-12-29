@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App.tsx';
 import type { AuthUser } from './types/auth.ts';
 import type { LibraryData, WatchlistEntry, WatchedEntry } from './types/library.ts';
+import type { Movie } from './types/movie.ts';
 
 const movies = [
   {
@@ -51,18 +52,39 @@ function emptyLibrary(): LibraryData {
   return { watchlist: [], watched: [], history: [] };
 }
 
+function toMovie(movie: MockMovie): Movie {
+  return {
+    id: movie.id,
+    title: movie.title,
+    releaseYear: movie.releaseYear ?? null,
+    posterUrl: movie.posterUrl ?? null,
+    overview: movie.overview ?? '',
+    rating: movie.rating ?? null,
+    backdropUrl: movie.backdropUrl,
+    releaseDate: movie.releaseDate,
+    popularity: movie.popularity,
+    productionCountries: movie.productionCountries,
+    genres: movie.genres,
+    runtime: movie.runtime,
+    director: movie.director,
+    cast: movie.cast,
+    videos: movie.videos,
+    mediaType: movie.mediaType,
+  };
+}
+
 function watchlistEntry(
   movie: MockMovie,
   addedAt = '2026-01-01T00:00:00.000Z',
 ): WatchlistEntry {
-  return { movieId: movie.id, addedAt, movie: movie as unknown as WatchlistEntry['movie'] };
+  return { movieId: movie.id, addedAt, movie: toMovie(movie) };
 }
 
 function watchedEntry(
   movie: MockMovie,
   watchedAt = '2026-01-02T00:00:00.000Z',
 ): WatchedEntry {
-  return { movieId: movie.id, watchedAt, movie: movie as unknown as WatchedEntry['movie'] };
+  return { movieId: movie.id, watchedAt, movie: toMovie(movie) };
 }
 
 function sameMovie(
@@ -73,7 +95,24 @@ function sameMovie(
   return (mediaType ?? 'movie') === (movie.mediaType ?? 'movie') && movie.id === movieId;
 }
 
-type MockMovie = Record<string, unknown> & { id: number; title: string };
+type MockMovie = {
+  id: number;
+  title: string;
+  releaseYear?: number | null;
+  posterUrl?: string | null;
+  overview?: string;
+  rating?: number | null;
+  backdropUrl?: string | null;
+  releaseDate?: string | null;
+  popularity?: number;
+  productionCountries?: string[];
+  genres?: string[];
+  runtime?: number | null;
+  director?: string | null;
+  cast?: string[];
+  videos?: Movie['videos'];
+  mediaType?: 'movie' | 'tv';
+};
 type FetchMock = ReturnType<typeof vi.fn>;
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -1567,23 +1606,29 @@ describe('App sections and mobile layout', () => {
 
   function catalogFetch() {
     return vi.fn((input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url === '/api/movies/countries') return Promise.resolve(jsonResponse({ countries: [] }));
-      if (url === '/api/movies?category=animation') {
-        return Promise.resolve(jsonResponse({ movies: [animatedMovie], totalPages: 1 }));
+      const url = parseUrl(input);
+      if (url.pathname === '/api/auth/me') {
+        return Promise.resolve(jsonResponse({ error: 'Authentication required' }, 401));
       }
-      if (url === '/api/movies?category=series') {
-        return Promise.resolve(jsonResponse({ movies: [tvShow], totalPages: 1 }));
+      if (url.pathname === '/api/movies/genres') return Promise.resolve(jsonResponse({ genres: defaultGenres }));
+      if (url.pathname === '/api/movies/years') return Promise.resolve(jsonResponse({ years: defaultYears }));
+      if (url.pathname === '/api/movies/countries') return Promise.resolve(jsonResponse({ countries: defaultCountries }));
+      if (url.pathname === '/api/movies') {
+        const category = url.searchParams.get('category');
+        if (category === 'animation') {
+          return Promise.resolve(jsonResponse({ movies: [animatedMovie], page: 1, totalPages: 1 }));
+        }
+        if (category === 'series') {
+          return Promise.resolve(jsonResponse({ movies: [tvShow], page: 1, totalPages: 1 }));
+        }
+        return Promise.resolve(jsonResponse({ movies: featuredCatalog, page: 1, totalPages: 1 }));
       }
-      if (url.startsWith('/api/movies/')) {
-        const id = Number(url.split('/').pop());
+      if (url.pathname.startsWith('/api/movies/')) {
+        const id = Number(url.pathname.split('/').pop());
         const movie = featuredCatalog.find((candidate) => candidate.id === id) ?? movies[0];
         return Promise.resolve(jsonResponse({ movie }));
       }
-      if (url === '/api/tv/1396') return Promise.resolve(jsonResponse({ movie: tvShow }));
-      if (url === '/api/movies' || url.startsWith('/api/movies?')) {
-        return Promise.resolve(jsonResponse({ movies: featuredCatalog, totalPages: 1 }));
-      }
+      if (url.pathname === '/api/tv/1396') return Promise.resolve(jsonResponse({ movie: tvShow }));
       return Promise.resolve(jsonResponse({ error: 'Not found' }, 404));
     });
   }

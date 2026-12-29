@@ -99,7 +99,11 @@ export async function requireAuth(request: Request, response: Response, next: Ne
 }
 
 export function authenticatedUser(response: Response): AuthUser {
-  return response.locals.user as AuthUser;
+  const user = response.locals.user;
+  if (!user) {
+    throw new Error('Authenticated user is missing from request context');
+  }
+  return user;
 }
 
 export async function register(request: Request, response: Response): Promise<void> {

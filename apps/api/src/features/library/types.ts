@@ -1,28 +1,7 @@
-import type { MediaType, Movie } from '../movies/types.ts';
+import type { HistoryEntry, LibraryData, WatchedEntry, WatchlistEntry } from '../../contracts/library.ts';
+import type { MediaType, Movie } from '../../contracts/movies.ts';
 
-export interface WatchlistEntry {
-  movieId: number;
-  addedAt: string;
-  movie: Movie;
-}
-
-export interface WatchedEntry {
-  movieId: number;
-  watchedAt: string;
-  movie: Movie;
-}
-
-export interface HistoryEntry {
-  movieId: number;
-  viewedAt: string;
-  movie: Movie;
-}
-
-export interface LibraryData {
-  watchlist: WatchlistEntry[];
-  watched: WatchedEntry[];
-  history: HistoryEntry[];
-}
+export type { HistoryEntry, LibraryData, WatchedEntry, WatchlistEntry } from '../../contracts/library.ts';
 
 export class LibraryValidationError extends Error {
   readonly status = 400;

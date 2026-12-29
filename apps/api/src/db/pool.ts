@@ -37,7 +37,10 @@ export function postgresSslOptions(connectionString: string): { ssl: true } | Re
 export function getPool(): Pool {
   if (!isDatabaseConfigured()) throw new DatabaseNotConfiguredError();
   if (pool === null) {
-    const connectionString = process.env.DATABASE_URL as string;
+    const connectionString = process.env.DATABASE_URL;
+    if (typeof connectionString !== 'string' || connectionString.trim() === '') {
+      throw new DatabaseNotConfiguredError();
+    }
     pool = new Pool({
       connectionString,
       ...postgresSslOptions(connectionString),
@@ -46,9 +49,13 @@ export function getPool(): Pool {
   return pool;
 }
 
+// Query values are app-controlled (not external input). JSON objects are allowed
+// because pg serializes them for json/jsonb columns.
+export type SqlParam = string | number | boolean | null | Date | Uint8Array | object;
+
 export async function query<T extends QueryResultRow = QueryResultRow>(
   text: string,
-  params: unknown[] = [],
+  params: readonly SqlParam[] = [],
 ) {
-  return getPool().query<T>(text, params);
+  return getPool().query<T>(text, [...params]);
 }

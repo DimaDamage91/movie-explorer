@@ -21,12 +21,16 @@ function optionalNullableString(value: unknown, field: string): string | null | 
   return requireText(value, field, 1000);
 }
 
+function isStringArray(value: unknown[]): value is string[] {
+  return value.every((item): item is string => typeof item === 'string');
+}
+
 function optionalStringArray(value: unknown, field: string): string[] | undefined {
   if (value === undefined) return undefined;
-  if (!Array.isArray(value) || value.length > 50 || value.some((item) => typeof item !== 'string')) {
+  if (!Array.isArray(value) || value.length > 50 || !isStringArray(value)) {
     throw new LibraryValidationError(`${field} must be an array of text`);
   }
-  return value as string[];
+  return value;
 }
 
 function optionalNumber(value: unknown, field: string, minimum: number, maximum: number) {

@@ -28,12 +28,16 @@ export function parseMoviePage(value: unknown): number {
   return page;
 }
 
+function isCatalogCategory(value: string): value is CatalogCategory {
+  return CATALOG_CATEGORIES.some((category) => category === value);
+}
+
 export function parseCatalogCategory(value: unknown): CatalogCategory {
   if (value === undefined) return 'movies';
-  if (typeof value !== 'string' || !CATALOG_CATEGORIES.includes(value as CatalogCategory)) {
+  if (typeof value !== 'string' || !isCatalogCategory(value)) {
     throw new MovieValidationError(`Category must be one of: ${CATALOG_CATEGORIES.join(', ')}`);
   }
-  return value as CatalogCategory;
+  return value;
 }
 
 // undefined means the parameter was absent; null means it was present but

@@ -1,15 +1,20 @@
 import type { Response } from 'express';
 import type { AuthUser } from '../auth/types.ts';
+import { isRecord } from '../../shared/utils.ts';
 import { libraryService } from './service.ts';
 import { parseMediaType, parseMovie, parseMovieId } from './validation.ts';
 
 export function authenticatedUser(response: Response): AuthUser {
-  return response.locals.user as AuthUser;
+  const user = response.locals.user;
+  if (!user) {
+    throw new Error('Authenticated user is missing from request context');
+  }
+  return user;
 }
 
 export function requestMovie(body: unknown) {
-  if (typeof body === 'object' && body !== null && 'movie' in body) {
-    return parseMovie((body as { movie: unknown }).movie);
+  if (isRecord(body) && 'movie' in body) {
+    return parseMovie(body.movie);
   }
   return parseMovie(body);
 }
