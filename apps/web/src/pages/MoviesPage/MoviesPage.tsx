@@ -1,5 +1,6 @@
+import { useLayoutEffect, useRef } from 'react';
 import EmptyState from '../../components/EmptyState/EmptyState.tsx';
-import HeroBanner from '../../components/HeroBanner/HeroBanner.tsx';
+import HeroSlider from '../../components/HeroSlider/HeroSlider.tsx';
 import MovieCard from '../../components/MovieCard/MovieCard.tsx';
 import MovieCardSkeleton from '../../components/common/MovieCardSkeleton/MovieCardSkeleton.tsx';
 import SectionHeader from '../../components/common/SectionHeader/SectionHeader.tsx';
@@ -15,6 +16,7 @@ type MoviesPageProps = {
   library: ReturnType<typeof useLibrary>;
   section: Section;
   onOpenMovie: (movie: Movie) => void;
+  prefersReducedMotion: boolean;
 };
 
 export default function MoviesPage({
@@ -22,22 +24,40 @@ export default function MoviesPage({
   library,
   section,
   onOpenMovie,
+  prefersReducedMotion,
 }: MoviesPageProps) {
   const {
     moviesStatus,
     visibleMovies,
-    featuredMovie,
-    featuredTrailerVideo,
+    heroMovies,
+    loadTrailerForMovie,
     activeSearch,
-    moviePage,
     catalogFiltersActive,
     handleRetry,
-    handlePageChange,
+    handleRetryLoadMore,
+    handleLoadMore,
   } = catalog;
   const { watchlistEntries, watchedEntries, handleAddToWatchlist, handleRemoveFromWatchlist } =
     library;
   const copy = sectionCopy(section);
   const isHomeCatalog = section === 'home';
+  const savedScrollYRef = useRef<number | null>(null);
+
+  // Appending a new page changes the DOM above the "Load more" control. Restore
+  // the exact scroll position in the same layout pass so the viewport does not
+  // jump while more movies are appended.
+  useLayoutEffect(() => {
+    if (savedScrollYRef.current === null) return;
+    if (moviesStatus.state !== 'ready' || moviesStatus.loadingMore) return;
+    const target = savedScrollYRef.current;
+    savedScrollYRef.current = null;
+    if (window.scrollY !== target) window.scrollTo({ top: target, behavior: 'instant' });
+  }, [moviesStatus]);
+
+  function onLoadMore() {
+    savedScrollYRef.current = window.scrollY;
+    handleLoadMore();
+  }
 
   const subtitle = activeSearch
     ? `Results for “${activeSearch}”`
@@ -51,11 +71,19 @@ export default function MoviesPage({
     <>
       {copy.title && <h1 className="movies-page__title">{copy.title}</h1>}
 
-      {section === 'home' && activeSearch === '' && featuredMovie && (
-        <HeroBanner
-          movie={featuredMovie}
-          trailer={featuredTrailerVideo}
+      {section === 'home' &&
+        activeSearch === '' &&
+        moviesStatus.state !== 'error' &&
+        heroMovies.length === 0 && (
+          <div aria-hidden="true" className="hero-slider" />
+        )}
+
+      {section === 'home' && activeSearch === '' && heroMovies.length > 0 && (
+        <HeroSlider
+          movies={heroMovies}
           onOpen={onOpenMovie}
+          onLoadTrailer={loadTrailerForMovie}
+          prefersReducedMotion={prefersReducedMotion}
         />
       )}
 
@@ -126,7 +154,7 @@ export default function MoviesPage({
         {moviesStatus.state === 'ready' && visibleMovies.length > 0 && (
           <>
             <ul className="movie-grid">
-              {visibleMovies.map((movie) => (
+              {visibleMovies.map((movie, index) => (
                 <MovieCard
                   key={`${movie.mediaType ?? 'movie'}-${movie.id}`}
                   movie={movie}
@@ -135,31 +163,47 @@ export default function MoviesPage({
                   onOpen={onOpenMovie}
                   onAddToWatchlist={handleAddToWatchlist}
                   onRemoveFromWatchlist={handleRemoveFromWatchlist}
+                  priority={index < 4}
                 />
               ))}
             </ul>
             {moviesStatus.totalPages > 1 && (
-              <nav aria-label="Movie pages" className="movies-page__pagination">
-                <button
-                  type="button"
-                  onClick={() => handlePageChange(moviePage - 1)}
-                  disabled={moviePage <= 1}
-                  className="btn-secondary"
-                >
-                  Previous page
-                </button>
+              <div className="movies-page__load-more">
+                {moviesStatus.page < moviesStatus.totalPages && (
+                  <>
+                    {moviesStatus.loadMoreError && (
+                      <div role="alert" className="movies-page__load-more-error">
+                        <p>Could not load more movies: {moviesStatus.loadMoreError}</p>
+                        <button
+                          type="button"
+                          onClick={handleRetryLoadMore}
+                          className="btn-secondary"
+                        >
+                          Try again
+                        </button>
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      onClick={onLoadMore}
+                      disabled={moviesStatus.loadingMore}
+                      className="btn-primary movies-page__load-more-button"
+                    >
+                      {moviesStatus.loadingMore ? 'Loading more…' : 'Load more'}
+                    </button>
+                  </>
+                )}
                 <p aria-live="polite" className="count-pill movies-page__page-indicator">
-                  Page {moviePage} of {moviesStatus.totalPages}
+                  Showing page {moviesStatus.page} of {moviesStatus.totalPages}
                 </p>
-                <button
-                  type="button"
-                  onClick={() => handlePageChange(moviePage + 1)}
-                  disabled={moviePage >= moviesStatus.totalPages}
-                  className="btn-secondary"
-                >
-                  Next page
-                </button>
-              </nav>
+                {moviesStatus.loadingMore && (
+                  <div aria-hidden="true" className="movie-grid movies-page__more-skeletons">
+                    {Array.from({ length: 4 }).map((_, index) => (
+                      <MovieCardSkeleton key={index} />
+                    ))}
+                  </div>
+                )}
+              </div>
             )}
           </>
         )}

@@ -1,8 +1,11 @@
 import { fetchJson } from './client.ts';
+import { createRequestCache } from './requestCache.ts';
 import type {
   CatalogCategory,
   CatalogQuery,
   CountriesResponse,
+  CountryOption,
+  GenreOption,
   GenresResponse,
   MediaType,
   Movie,
@@ -13,16 +16,37 @@ import type {
   YearsResponse,
 } from '../types/movie.ts';
 
+const CATALOG_TTL_MS = 60_000;
+const METADATA_TTL_MS = 5 * 60_000;
+const DETAILS_TTL_MS = 5 * 60_000;
+
+const catalogCache = createRequestCache<MoviePage>(CATALOG_TTL_MS);
+const genreCache = createRequestCache<GenreOption[]>(METADATA_TTL_MS);
+const countryCache = createRequestCache<CountryOption[]>(METADATA_TTL_MS);
+const yearCache = createRequestCache<number[]>(METADATA_TTL_MS);
+const detailsCache = createRequestCache<MovieDetailsResponse>(DETAILS_TTL_MS);
+
+// Clears in-memory responses between isolated test renders.
+export function clearMovieApiCache() {
+  catalogCache.clear();
+  genreCache.clear();
+  countryCache.clear();
+  yearCache.clear();
+  detailsCache.clear();
+}
+
 export async function fetchVersion(signal?: AbortSignal): Promise<VersionResponse> {
   // A relative URL: in development Vite forwards /api/* to the Express server.
   return fetchJson<VersionResponse>('/api/version', signal);
 }
 
 // The backend owns filtering and pagination: every active filter is applied by
-// TMDB Discover before a page is returned to the browser.
+// TMDB Discover before a page is returned to the browser. Identical concurrent
+// or repeated requests share one cache entry instead of hitting the API again.
 export async function fetchMovies(
   query: CatalogQuery = {},
   signal?: AbortSignal,
+  force = false,
 ): Promise<MoviePage> {
   const params: string[] = [];
   if (query.search) params.push(`search=${encodeURIComponent(query.search)}`);
@@ -36,7 +60,12 @@ export async function fetchMovies(
   if (query.page !== undefined && query.page > 1) params.push(`page=${query.page}`);
 
   const url = params.length > 0 ? `/api/movies?${params.join('&')}` : '/api/movies';
-  const data = await fetchJson<MovieListResponse>(url, signal);
+  const data = await catalogCache.fetch(
+    url,
+    (cacheSignal) => fetchJson<MovieListResponse>(url, cacheSignal),
+    signal,
+    force,
+  );
   return {
     movies: data.movies,
     page: data.page ?? 1,
@@ -48,9 +77,15 @@ export async function fetchMovieDetails(
   id: number,
   signal?: AbortSignal,
   mediaType: MediaType = 'movie',
+  force = false,
 ): Promise<Movie> {
   const path = mediaType === 'tv' ? `/api/tv/${id}` : `/api/movies/${id}`;
-  const data = await fetchJson<MovieDetailsResponse>(path, signal);
+  const data = await detailsCache.fetch(
+    path,
+    (cacheSignal) => fetchJson<MovieDetailsResponse>(path, cacheSignal),
+    signal,
+    force,
+  );
   return data.movie;
 }
 
@@ -59,17 +94,25 @@ export async function fetchMovieDetails(
 export async function fetchGenres(
   category: CatalogCategory = 'movies',
   signal?: AbortSignal,
-) {
+): Promise<GenreOption[]> {
   const query = category === 'movies' ? '' : `?category=${category}`;
-  const data = await fetchJson<GenresResponse>(`/api/movies/genres${query}`, signal);
-  return data.genres;
+  const path = `/api/movies/genres${query}`;
+  return genreCache.fetch(
+    path,
+    (cacheSignal) => fetchJson<GenresResponse>(path, cacheSignal).then((data) => data.genres),
+    signal,
+  );
 }
 
 // Every country TMDB knows about, with the ISO code Discover expects. The
 // backend caches the configuration response, so the list is page-independent.
-export async function fetchCountries(signal?: AbortSignal) {
-  const data = await fetchJson<CountriesResponse>('/api/movies/countries', signal);
-  return data.countries;
+export async function fetchCountries(signal?: AbortSignal): Promise<CountryOption[]> {
+  const path = '/api/movies/countries';
+  return countryCache.fetch(
+    path,
+    (cacheSignal) => fetchJson<CountriesResponse>(path, cacheSignal).then((data) => data.countries),
+    signal,
+  );
 }
 
 // The full supported release-year range. It is metadata, not a sample of the
@@ -77,8 +120,12 @@ export async function fetchCountries(signal?: AbortSignal) {
 export async function fetchReleaseYears(
   category: CatalogCategory = 'movies',
   signal?: AbortSignal,
-) {
+): Promise<number[]> {
   const query = category === 'movies' ? '' : `?category=${category}`;
-  const data = await fetchJson<YearsResponse>(`/api/movies/years${query}`, signal);
-  return data.years;
+  const path = `/api/movies/years${query}`;
+  return yearCache.fetch(
+    path,
+    (cacheSignal) => fetchJson<YearsResponse>(path, cacheSignal).then((data) => data.years),
+    signal,
+  );
 }

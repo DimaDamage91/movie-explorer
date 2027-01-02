@@ -2,6 +2,9 @@ import type { GenreOption } from '../types/movie.ts';
 
 // Wait for a short pause in typing so that a request is not sent for every keystroke.
 export const SEARCH_DEBOUNCE_MS = 300;
+// Filter inputs (years, rating range, genre, country) commit together after a
+// short pause, avoiding one API request per keystroke or slider step.
+export const FILTER_DEBOUNCE_MS = 250;
 
 // The genre and country filters use "all" to mean "no restriction".
 export const ALL_FILTER = 'all';

@@ -97,18 +97,9 @@ test('filter options come from metadata endpoints and clear resets them', async 
   await expect(movieCards).toHaveCount(1);
   await expect(page.getByText('1 movie')).toBeVisible();
 
-  const clearedRequest = waitForCatalogRequest(page, {}, [
-    'search',
-    'genre',
-    'yearFrom',
-    'yearTo',
-    'country',
-    'minRating',
-    'maxRating',
-    'page',
-  ]);
+  // Clearing restores the initial catalog. Repeated requests are served from
+  // the client cache, so assert the UI state rather than demanding a new fetch.
   await page.getByRole('button', { name: 'Clear Filters' }).click();
-  await clearedRequest;
 
   await expect(movieCards).toHaveCount(20);
   await expect(page.getByLabel('From year')).toHaveValue('');
@@ -150,7 +141,7 @@ test('combined content type, genre, year, country, rating and search filters rea
     },
     ['page'],
   );
-  await page.getByLabel('Search by title').fill('breaking');
+  await page.locator('#movie-search').fill('breaking');
   await requestPromise;
 
   const movieCards = page.locator('main li');
@@ -158,16 +149,17 @@ test('combined content type, genre, year, country, rating and search filters rea
   await expect(page.getByRole('heading', { level: 3, name: 'Breaking Bad' })).toBeVisible();
 });
 
-test('changing a filter resets pagination to page 1', async ({ page }) => {
+test('changing a filter resets the loaded list to the first page', async ({ page }) => {
   await page.goto('/');
   await openFilters(page);
 
   const movieCards = page.locator('main li');
   await expect(movieCards).toHaveCount(20);
-  await expect(page.getByText('Page 1 of 2')).toBeVisible();
+  await expect(page.getByText('Showing page 1 of 2')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Next page' }).click();
-  await expect(page.getByText('Page 2 of 2')).toBeVisible();
+  await page.getByRole('button', { name: 'Load more' }).click();
+  await expect(page.getByText('Showing page 2 of 2')).toBeVisible();
+  await expect(movieCards).toHaveCount(23);
 
   const requestPromise = waitForCatalogRequest(page, { genre: '18' }, ['page']);
   await page.getByLabel('Genre').selectOption('Drama');
@@ -176,7 +168,8 @@ test('changing a filter resets pagination to page 1', async ({ page }) => {
   await expect(
     page.getByRole('heading', { level: 3, name: 'The Shawshank Redemption' }),
   ).toBeVisible();
-  await expect(page.getByText('Page 2 of 2')).toHaveCount(0);
+  await expect(page.getByText('Showing page 2 of 2')).toHaveCount(0);
+  await expect(movieCards).toHaveCount(9);
 });
 
 test('search, filters and sorting are preserved across content types', async ({ page }) => {
@@ -190,7 +183,7 @@ test('search, filters and sorting are preserved across content types', async ({ 
   await page.getByLabel('Minimum rating').fill('8');
   await page.getByLabel('Maximum rating').fill('9');
   await page.getByLabel('Sort by').selectOption('title');
-  await page.getByLabel('Search by title').fill('breaking');
+  await page.locator('#movie-search').fill('breaking');
 
   const requestPromise = waitForCatalogRequest(
     page,
@@ -213,7 +206,7 @@ test('search, filters and sorting are preserved across content types', async ({ 
   await expect(page.getByRole('heading', { level: 3, name: 'Breaking Bad' })).toBeVisible();
   await expect(page.locator('main li')).toHaveCount(1);
 
-  await expect(page.getByLabel('Search by title')).toHaveValue('breaking');
+  await expect(page.locator('#movie-search')).toHaveValue('breaking');
   await expect(page.getByLabel('From year')).toHaveValue('2008');
   await expect(page.getByLabel('To year')).toHaveValue('2008');
   await expect(page.getByLabel('Genre')).toHaveValue('Drama');
@@ -294,7 +287,7 @@ test('search, filters and sorting work together', async ({ page }) => {
   const movieCards = page.locator('main li');
   await expect(movieCards).toHaveCount(20);
 
-  await page.getByLabel('Search by title').fill('dark');
+  await page.locator('#movie-search').fill('dark');
   await expect(movieCards).toHaveCount(1);
 
   await page.getByLabel('From year').fill('2008');
@@ -303,7 +296,7 @@ test('search, filters and sorting work together', async ({ page }) => {
 
   await page.getByLabel('Sort by').selectOption('title');
   await expect(movieCards).toHaveCount(1);
-  await expect(page.getByLabel('Search by title')).toHaveValue('dark');
+  await expect(page.locator('#movie-search')).toHaveValue('dark');
   await expect(page.getByLabel('From year')).toHaveValue('2008');
   await expect(page.getByLabel('To year')).toHaveValue('2008');
 
@@ -316,7 +309,7 @@ test('search, filters and sorting work together', async ({ page }) => {
   // Clearing filters keeps the live search untouched.
   await page.getByRole('button', { name: 'Clear Filters' }).click();
   await expect(movieCards).toHaveCount(1);
-  await expect(page.getByLabel('Search by title')).toHaveValue('dark');
+  await expect(page.locator('#movie-search')).toHaveValue('dark');
 });
 
 test('user can sort the movie list without a popularity option', async ({ page }) => {

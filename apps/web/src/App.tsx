@@ -40,7 +40,6 @@ export default function App() {
     view === 'movies';
   const catalog = useCatalog({
     section,
-    trailerBannerActive: showSearch && !prefersReducedMotion,
   });
 
   function handleSelectView(nextView: View) {
@@ -167,6 +166,7 @@ export default function App() {
               library={library}
               section={section}
               onOpenMovie={details.handleOpenMovie}
+              prefersReducedMotion={prefersReducedMotion}
             />
           ) : (
             <LibraryPage

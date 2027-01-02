@@ -44,8 +44,20 @@
   @apply mt-5;
 }
 
-.movies-page__pagination {
-  @apply mt-10 flex flex-wrap items-center justify-center gap-3;
+.movies-page__load-more {
+  @apply mt-10 flex flex-col items-center gap-3;
+}
+
+.movies-page__load-more-button {
+  @apply min-w-40;
+}
+
+.movies-page__load-more-error {
+  @apply flex flex-wrap items-center justify-center gap-3 rounded-xl border border-red-500/30 bg-red-500/5 px-4 py-3 text-sm text-red-100;
+}
+
+.movies-page__more-skeletons {
+  @apply w-full;
 }
 
 .movies-page__page-indicator {

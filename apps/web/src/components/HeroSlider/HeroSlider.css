@@ -1,0 +1,111 @@
+@reference "../../index.css";
+
+.hero-slider {
+  @apply relative mt-6 flex min-h-[560px] flex-col overflow-hidden rounded-2xl border border-line/70 bg-graphite-deep shadow-card sm:min-h-[700px] lg:min-h-[760px];
+}
+
+.hero-slider__viewport {
+  @apply absolute inset-0;
+}
+
+.hero-slider__slide {
+  @apply absolute inset-0 opacity-0;
+  transition-property: opacity;
+  transition-timing-function: ease;
+}
+
+.hero-slider__slide.is-active {
+  @apply opacity-100;
+}
+
+.hero-slider__backdrop {
+  @apply absolute inset-0 h-full w-full object-cover opacity-80 saturate-[1.1];
+}
+
+.hero-slider__poster {
+  @apply absolute inset-0 h-full w-full scale-110 object-cover opacity-60 blur-sm;
+}
+
+.hero-slider__glow {
+  @apply absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(249,115,22,0.28),transparent_60%)];
+}
+
+.hero-slider__gradient-left {
+  @apply absolute inset-0 bg-gradient-to-r from-graphite-deep/85 via-graphite-deep/35 to-transparent;
+}
+
+.hero-slider__gradient-bottom {
+  @apply absolute inset-0 bg-gradient-to-t from-graphite-deep/95 via-graphite-deep/15 to-transparent;
+}
+
+.hero-slider__content {
+  @apply relative z-10 mt-auto flex w-full max-w-3xl flex-col items-start gap-4 p-6 sm:p-10;
+}
+
+.hero-slider__eyebrow {
+  @apply inline-flex items-center rounded-full border border-accent/40 bg-accent/10 px-3 py-1 text-xs font-semibold tracking-[0.2em] text-accent uppercase;
+}
+
+.hero-slider__title {
+  @apply text-3xl leading-tight font-bold tracking-tight text-ink sm:text-4xl lg:text-5xl;
+}
+
+.hero-slider__overview {
+  @apply max-w-2xl text-sm leading-7 text-muted sm:text-base;
+}
+
+.hero-slider__actions {
+  @apply flex flex-wrap gap-3;
+}
+
+.hero-slider__cta {
+  @apply mt-2;
+}
+
+.hero-slider__controls {
+  @apply relative z-10 flex items-center gap-3 self-start px-6 pb-6 sm:px-10 sm:pb-8;
+}
+
+.hero-slider__arrow {
+  @apply inline-flex h-10 w-10 items-center justify-center rounded-full border border-line/80 bg-graphite/70 text-ink transition hover:border-accent/50 hover:text-accent;
+}
+
+.hero-slider__dots {
+  @apply flex flex-wrap items-center gap-2;
+}
+
+.hero-slider__dot {
+  @apply h-2.5 w-2.5 rounded-full bg-ink/30 transition hover:bg-ink/60;
+}
+
+.hero-slider__dot.is-active {
+  @apply w-6 bg-accent;
+}
+
+.hero-slider__trailer {
+  @apply absolute inset-x-4 bottom-24 z-20 rounded-xl border border-line/80 bg-graphite-deep/95 p-4 shadow-card backdrop-blur sm:inset-x-10 sm:bottom-28 sm:p-5;
+}
+
+.hero-slider__trailer-header {
+  @apply mb-3 flex items-center justify-between gap-3;
+}
+
+.hero-slider__trailer-title {
+  @apply text-sm font-semibold text-ink sm:text-base;
+}
+
+.hero-slider__trailer-close {
+  @apply shrink-0;
+}
+
+.hero-slider__trailer-frame {
+  @apply aspect-video overflow-hidden rounded-lg border border-line/70 bg-black;
+}
+
+.hero-slider__iframe {
+  @apply h-full w-full;
+}
+
+.hero-slider__trailer-status {
+  @apply py-10 text-center text-sm text-muted;
+}

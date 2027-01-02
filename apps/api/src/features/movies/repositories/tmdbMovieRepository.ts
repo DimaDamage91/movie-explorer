@@ -436,7 +436,10 @@ export class TmdbMovieRepository implements MovieRepository {
   private readonly genreNames = new Map<MediaType, Map<number, string>>();
   private readonly genreNamesExpiresAt = new Map<MediaType, number>();
   private readonly pendingGenreNames = new Map<MediaType, Promise<Map<number, string>>>();
-  private readonly movieCache = new Map<string, { movie: Movie | null; expiresAt: number }>();
+  private readonly movieCache = new Map<
+    string,
+    { movie: Movie | null; expiresAt: number; hasCredits: boolean }
+  >();
   private readonly pendingMovies = new Map<string, Promise<Movie | null>>();
   // Videos are only loaded for the details view, never for every list card.
   private readonly videoCache = new Map<
@@ -601,6 +604,9 @@ export class TmdbMovieRepository implements MovieRepository {
 
   // TMDB list responses have genre ids and no runtime. Each movie's runtime is
   // looked up once (cached) so every card can show genres and runtime.
+  // Enrichment uses the lightweight details payload (no credits/videos) because
+  // catalog cards never show director/cast; this keeps response data identical
+  // while reducing TMDB payload size and work per list request.
   private async enrichPage(page: MoviePage, mediaType: MediaType = 'movie'): Promise<MoviePage> {
     if (page.movies.length === 0) return page;
 
@@ -611,7 +617,7 @@ export class TmdbMovieRepository implements MovieRepository {
         if (movie.runtime !== undefined) return movie;
 
         try {
-          const details = await this.loadMovieDetails(movie.id, mediaType);
+          const details = await this.loadMovieDetails(movie.id, mediaType, false);
           if (details === null) return movie;
 
           return {
@@ -666,33 +672,47 @@ export class TmdbMovieRepository implements MovieRepository {
     return request;
   }
 
-  private loadMovieDetails(id: number, mediaType: MediaType = 'movie'): Promise<Movie | null> {
+  private loadMovieDetails(
+    id: number,
+    mediaType: MediaType = 'movie',
+    includeCredits = true,
+  ): Promise<Movie | null> {
     const key = `${mediaType}:${id}`;
     const cached = this.movieCache.get(key);
+    // A credits-less entry is enough for catalog enrichment, but the details
+    // page must not reuse it because director/cast would be missing.
     if (cached !== undefined && Date.now() < cached.expiresAt) {
-      return Promise.resolve(cached.movie);
+      if (!includeCredits || cached.hasCredits || cached.movie === null) {
+        return Promise.resolve(cached.movie);
+      }
     }
 
-    const pending = this.pendingMovies.get(key);
+    const pendingKey = `${key}:${includeCredits ? 'full' : 'basic'}`;
+    const pending = this.pendingMovies.get(pendingKey);
     if (pending !== undefined) return pending;
 
-    const request = this.request(`${mediaType}/${id}`, { append_to_response: 'credits' }, true)
+    const params: Record<string, string> = includeCredits ? { append_to_response: 'credits' } : {};
+    const request = this.request(`${mediaType}/${id}`, params, true)
       .then((payload) => {
         if (payload === null) {
           // Remember missing entries so unknown ids do not keep being requested.
-          this.movieCache.set(key, { movie: null, expiresAt: Date.now() + MOVIE_DETAILS_TTL_MS });
+          this.movieCache.set(key, { movie: null, expiresAt: Date.now() + MOVIE_DETAILS_TTL_MS, hasCredits: true });
           return null;
         }
 
         const movie = mapMovieDetails(payload, this.imageBaseUrl, id, mediaType);
-        this.movieCache.set(key, { movie, expiresAt: Date.now() + MOVIE_DETAILS_TTL_MS });
+        this.movieCache.set(key, {
+          movie,
+          expiresAt: Date.now() + MOVIE_DETAILS_TTL_MS,
+          hasCredits: includeCredits,
+        });
         return movie;
       })
       .finally(() => {
-        this.pendingMovies.delete(key);
+        this.pendingMovies.delete(pendingKey);
       });
 
-    this.pendingMovies.set(key, request);
+    this.pendingMovies.set(pendingKey, request);
     return request;
   }
 

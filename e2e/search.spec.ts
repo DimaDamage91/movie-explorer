@@ -4,7 +4,7 @@ test('user can search movies by title while typing', async ({ page }) => {
   await page.goto('/');
 
   const movieCards = page.locator('main li');
-  const searchInput = page.getByLabel('Search by title');
+  const searchInput = page.locator('#movie-search');
 
   await expect(movieCards).toHaveCount(20);
 
@@ -40,7 +40,7 @@ test('plain Series search still uses the TV search catalog', async ({ page }) =>
     );
   });
 
-  await page.getByLabel('Search by title').fill('crown');
+  await page.locator('#movie-search').fill('crown');
   await seriesSearch;
 
   await expect(page.locator('main li')).toHaveCount(1);
@@ -75,7 +75,7 @@ test('plain Animation search uses Discover with the Animation genre', async ({ p
 
   // "balloon" appears in Up's overview, not its title: the fixture's Discover
   // route can match it, while a plain /search/movie title query cannot.
-  await page.getByLabel('Search by title').fill('balloon');
+  await page.locator('#movie-search').fill('balloon');
   await requestPromise;
 
   await expect(page.locator('main li')).toHaveCount(1);

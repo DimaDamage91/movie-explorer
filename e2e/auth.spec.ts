@@ -13,14 +13,14 @@ async function expectAlignedCompactHeader(page: Page) {
   expect(searchBox).not.toBeNull();
   expect(accountBox).not.toBeNull();
 
-  const leftGap = searchBox!.x - headerBox!.x;
-  const rightGap = headerBox!.x + headerBox!.width - (accountBox!.x + accountBox!.width);
-  expect(Math.abs(leftGap - rightGap)).toBeLessThanOrEqual(8);
-  expect(searchBox!.x + searchBox!.width).toBeLessThanOrEqual(accountBox!.x);
-
-  const searchCenter = searchBox!.y + searchBox!.height / 2;
-  const accountCenter = accountBox!.y + accountBox!.height / 2;
-  expect(Math.abs(searchCenter - accountCenter)).toBeLessThanOrEqual(8);
+  // Compact header: brand + account row, Filters + Search row below it.
+  expect(searchBox!.x + searchBox!.width).toBeLessThanOrEqual(
+    headerBox!.x + headerBox!.width + 1,
+  );
+  expect(accountBox!.x + accountBox!.width).toBeLessThanOrEqual(
+    headerBox!.x + headerBox!.width + 1,
+  );
+  expect(searchBox!.y).toBeGreaterThan(accountBox!.y);
 }
 
 for (const [label, width, height] of [
@@ -48,9 +48,9 @@ test('desktop header keeps search and account in the header', async ({ page }) =
   await signUp(page, uniqueEmail('desktop-header'), 'Alex');
 
   const header = page.locator('header');
-  await expect(header.getByRole('search')).toHaveCount(1);
   await expect(header.getByText('Hi, Alex')).toBeVisible();
   await expect(header.getByRole('button', { name: 'Log out' })).toBeVisible();
+  await expect(page.locator('.filter-bar').getByRole('search')).toHaveCount(1);
   await expect(page.locator('main').getByRole('search')).toHaveCount(0);
 });
 

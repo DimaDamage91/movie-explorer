@@ -213,7 +213,9 @@ describe('TmdbMovieRepository popular movies', () => {
     const detailsCall = fetchMock.mock.calls
       .map(([calledInput]) => new URL(String(calledInput)))
       .find((calledUrl) => calledUrl.pathname === '/3/movie/278');
-    expect(detailsCall?.searchParams.get('append_to_response')).toBe('credits');
+    // Catalog enrichment only needs runtime/genres/production countries, so it
+    // uses a lightweight details payload (no credits) to reduce TMDB work.
+    expect(detailsCall?.searchParams.get('append_to_response')).toBeNull();
   });
 
   it('caches genre names and movie details across requests', async () => {
@@ -235,17 +237,25 @@ describe('TmdbMovieRepository popular movies', () => {
     expect(fetchMock.mock.calls.length).toBe(callsAfterFirstPage + 1);
 
     await repository.getMovieById(278);
-    // The details page reuses the cached details from the list enrichment and
-    // only adds the optional videos lookup.
-    expect(fetchMock.mock.calls.length).toBe(callsAfterFirstPage + 2);
+    // The details page needs credits, so it refetches details once with
+    // append_to_response=credits, then adds the videos lookup.
+    expect(fetchMock.mock.calls.length).toBe(callsAfterFirstPage + 3);
+    const detailsWithCredits = fetchMock.mock.calls
+      .map(([calledInput]) => new URL(String(calledInput)))
+      .find(
+        (calledUrl) =>
+          calledUrl.pathname === '/3/movie/278' &&
+          calledUrl.searchParams.get('append_to_response') === 'credits',
+      );
+    expect(detailsWithCredits).toBeDefined();
     const videosCall = fetchMock.mock.calls
       .map(([calledInput]) => new URL(String(calledInput)))
       .find((calledUrl) => calledUrl.pathname === '/3/movie/278/videos');
     expect(videosCall).toBeDefined();
 
     await repository.getMovieById(278);
-    // Videos are cached as well.
-    expect(fetchMock.mock.calls.length).toBe(callsAfterFirstPage + 2);
+    // Full details and videos are cached as well.
+    expect(fetchMock.mock.calls.length).toBe(callsAfterFirstPage + 3);
   });
 
   it('still returns the list when the genre list or a movie details request fails', async () => {

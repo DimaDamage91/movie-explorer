@@ -12,6 +12,7 @@ type MovieCardProps = {
   onOpen: (movie: Movie) => void;
   onAddToWatchlist: (movie: Movie) => void;
   onRemoveFromWatchlist: (movie: Movie) => void;
+  priority?: boolean;
 };
 
 export default function MovieCard({
@@ -21,6 +22,7 @@ export default function MovieCard({
   onOpen,
   onAddToWatchlist,
   onRemoveFromWatchlist,
+  priority = false,
 }: MovieCardProps) {
   return (
     <li className="movie-card group">
@@ -31,7 +33,7 @@ export default function MovieCard({
         className="movie-card__open focus-ring"
       >
         <div className="movie-card__poster-wrap">
-          <PosterFrame movie={movie} className="movie-card__poster" />
+          <PosterFrame movie={movie} className="movie-card__poster" priority={priority} />
           <div aria-hidden="true" className="movie-card__fade" />
           <div className="movie-card__badges">
             <RatingBadge rating={movie.rating} />

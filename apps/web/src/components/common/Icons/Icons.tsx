@@ -75,6 +75,22 @@ export function StarIcon({ className = 'icon--xs icon--accent' }: IconProps) {
   );
 }
 
+export function ChevronLeftIcon({ className = 'icon--sm' }: IconProps) {
+  return (
+    <Svg className={className}>
+      <path d="M15 18l-6-6 6-6" />
+    </Svg>
+  );
+}
+
+export function ChevronRightIcon({ className = 'icon--sm' }: IconProps) {
+  return (
+    <Svg className={className}>
+      <path d="M9 6l6 6-6 6" />
+    </Svg>
+  );
+}
+
 export function PlayIcon({ className = 'icon--sm' }: IconProps) {
   return (
     <Svg viewBox="0 0 20 20" fill="currentColor" stroke="none" className={className}>
